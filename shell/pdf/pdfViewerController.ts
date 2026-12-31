@@ -45,6 +45,7 @@ export type PdfViewerController = {
   zoomOut: () => void;
   fitWidth: () => void;
   setHighlights: (rows: readonly PdfAnnotationRecord[], selectedId: string | null) => void;
+  setScrubbing: (active: boolean) => void;
   clearSelection: () => void;
   getData: () => Promise<Uint8Array>;
 };
@@ -231,6 +232,7 @@ export async function createPdfViewerController(options: ViewerOptions): Promise
   const pendingPaintPages = new Set<number>();
   let selectionFrame = 0;
   let pinchRemainder = 1;
+  let scrubbing = false;
   let scrollRenderDeferred = false;
   let scrollIdleTimer: number | null = null;
   let lastScrollTop = container.scrollTop;
@@ -355,7 +357,7 @@ export async function createPdfViewerController(options: ViewerOptions): Promise
     const visible = (currentlyVisiblePages ?? viewer._getVisiblePages()) as VisiblePagesSnapshot;
     syncVisiblePageLoadingStates(visible);
 
-    if (profile.deferRenderDuringFastScroll && scrollRenderDeferred) {
+    if (scrubbing || (profile.deferRenderDuringFastScroll && scrollRenderDeferred)) {
       return false;
     }
 
@@ -737,6 +739,13 @@ export async function createPdfViewerController(options: ViewerOptions): Promise
         highlights = rows;
         selectedId = nextSelectedId;
         scheduleFullPaint();
+      },
+      setScrubbing: (active) => {
+        if (scrubbing === active) return;
+        scrubbing = active;
+        if (!active && !signal.aborted && pdfDocument) {
+          viewer.update();
+        }
       },
       clearSelection,
       getData: () => loadedDocument.getData(),

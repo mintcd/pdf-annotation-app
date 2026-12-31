@@ -49,6 +49,7 @@ import {
 import { useHighlightColors } from '../shell/sync/useHighlightColors.ts';
 import { useOnlineStatus } from '../shell/sync/useOnlineStatus.ts';
 import AcademicPaperDialog from './AcademicPaperDialog.tsx';
+import MobileScrollScrubber from './MobileScrollScrubber.tsx';
 import PdfAnnotatorToolbar, { type PdfOverlayPanel } from './PdfAnnotatorToolbar.tsx';
 import SelectionPanel from './SelectionPanel.tsx';
 
@@ -108,7 +109,9 @@ function PdfWorkspace({
   const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
   const [pageHistory, setPageHistory] = useState<PageHistory>(INITIAL_PAGE_HISTORY);
 
-  const viewportRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [viewportElement, setViewportElement] = useState<HTMLDivElement | null>(null);
+  const [mobileScrubberEnabled, setMobileScrubberEnabled] = useState(false);
   const pagesRef = useRef<HTMLDivElement | null>(null);
   const [viewerElement, setViewerElement] = useState<HTMLDivElement | null>(null);
   const internalLinkInterceptorRef = useRef<InternalLinkInterceptor | null>(null);
@@ -116,6 +119,11 @@ function PdfWorkspace({
   const writeQueue = useRef<Promise<unknown>>(Promise.resolve());
   const initialSelectionHandled = useRef(false);
   const mounted = useRef(true);
+
+  const attachViewportRef = useCallback((node: HTMLDivElement | null) => {
+    viewportRef.current = node;
+    setViewportElement(node);
+  }, []);
 
   const attachPagesRef = useCallback((node: HTMLDivElement | null) => {
     pagesRef.current = node;
@@ -432,6 +440,19 @@ function PdfWorkspace({
     }
   }, [source]);
 
+  const handleScrubStateChange = useCallback(
+    (active: boolean) => {
+      controller?.setScrubbing(active);
+    },
+    [controller],
+  );
+
+  const handleScrubScrollTo = useCallback((scrollTop: number) => {
+    if (viewportRef.current) {
+      viewportRef.current.scrollTop = scrollTop;
+    }
+  }, []);
+
   const pluginHost = useMemo<PdfPluginHostContext>(
     () => ({
       pdfDocument: controller?.document ?? null,
@@ -456,14 +477,24 @@ function PdfWorkspace({
       <section className="viewer-shell">
         <div className="pdf-viewport-frame">
           <div
-            ref={viewportRef}
-            className="pdfjs-viewport"
+            ref={attachViewportRef}
+            className={`pdfjs-viewport${mobileScrubberEnabled ? ' has-mobile-scrubber' : ''}`}
             tabIndex={0}
             aria-label="PDF document"
             aria-busy={loading}
           >
             <div ref={attachPagesRef} className="pdfViewer" />
           </div>
+
+          <MobileScrollScrubber
+            container={viewportElement}
+            currentPage={view.currentPage}
+            totalPages={view.totalPages}
+            ready={!loading && Boolean(controller)}
+            onScrollTo={handleScrubScrollTo}
+            onScrubStateChange={handleScrubStateChange}
+            onEnabledChange={setMobileScrubberEnabled}
+          />
 
           {loading && <div className="pdfjs-loading" role="status">Opening PDF...</div>}
 

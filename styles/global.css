@@ -2767,6 +2767,14 @@ button:disabled {
   touch-action: pan-y;
 }
 
+.pdfjs-viewport.has-mobile-scrubber {
+  scrollbar-width: none;
+}
+
+.pdfjs-viewport.has-mobile-scrubber::-webkit-scrollbar {
+  display: none;
+}
+
 .pdfjs-viewport:focus {
   outline: none;
 }
