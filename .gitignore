@@ -1,5 +1,8 @@
 node_modules
 .continue
+.dev.vars
+.dev.vars.*
+.env*.local
 /dist
 .vinext
 .next

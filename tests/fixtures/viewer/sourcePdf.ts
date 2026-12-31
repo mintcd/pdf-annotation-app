@@ -1,4 +1,4 @@
-import { degrees, PDFDocument, PDFHexString, PDFName, rgb, StandardFonts } from 'pdf-lib'
+import { degrees, PDFDocument, PDFHexString, PDFName, PDFString, rgb, StandardFonts } from 'pdf-lib'
 
 /** Generate source bytes in memory: normal pages, a rotated CropBox, links, and nested outlines. */
 export async function createBrowserPdf(): Promise<Uint8Array> {
@@ -18,6 +18,18 @@ export async function createBrowserPdf(): Promise<Uint8Array> {
   rotated.setRotation(degrees(90))
   rotated.drawText('Rotated cropped page text.', { x: 120, y: 600, size: 18, font })
   last.drawText('Final page three.', { x: 60, y: 700, size: 20, font })
+  last.drawText('Reference: Attention Is All You Need', { x: 60, y: 620, size: 14, font, color: rgb(0, 0.2, 0.8) })
+  last.node.addAnnot(document.context.register(document.context.obj({
+    Type: 'Annot',
+    Subtype: 'Link',
+    Rect: [60, 612, 340, 640],
+    Border: [0, 0, 0],
+    A: {
+      Type: 'Action',
+      S: 'URI',
+      URI: PDFString.of('https://doi.org/10.48550/arXiv.1706.03762'),
+    },
+  })))
   const outlineRoot = document.context.obj({ Type: 'Outlines', Count: 3 })
   const outlineRootRef = document.context.register(outlineRoot)
   const chapter = document.context.obj({ Title: PDFHexString.fromText('First chapter'), Parent: outlineRootRef, Dest: [first.ref, 'Fit'], Count: 1 })

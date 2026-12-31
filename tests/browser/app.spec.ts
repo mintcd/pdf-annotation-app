@@ -178,3 +178,86 @@ test('outline authoring and Download export the real React workspace state via t
     await loading.destroy();
   }
 });
+
+test('academic-paper plugin intercepts DOI href clicks, displays OpenAlex metadata, and respects the toggler switch', async ({ page }) => {
+  const apiRequests: unknown[] = [];
+  await page.route('**/api/academic-paper', async (route) => {
+    apiRequests.push(route.request().postDataJSON());
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true,
+        found: true,
+        queryKind: 'arxiv',
+        paper: {
+          id: 'W2963403868',
+          openalexUrl: 'https://openalex.org/W2963403868',
+          title: 'Attention Is All You Need',
+          authors: ['Ashish Vaswani', 'Noam Shazeer', 'Niki Parmar'],
+          year: 2017,
+          venue: 'Advances in Neural Information Processing Systems',
+          type: 'proceedings-article',
+          doi: '10.48550/arXiv.1706.03762',
+          doiUrl: 'https://doi.org/10.48550/arXiv.1706.03762',
+          arxivId: '1706.03762',
+          citedByCount: 145000,
+          referencedWorksCount: 42,
+          isOpenAccess: true,
+          oaStatus: 'green',
+          pdfUrl: 'https://arxiv.org/pdf/1706.03762.pdf',
+          landingPageUrl: 'https://arxiv.org/abs/1706.03762',
+          abstract: 'The dominant sequence transduction models are based on complex recurrent or convolutional neural networks.',
+          biblio: { volume: '30', issue: null, firstPage: '5998', lastPage: '6008' },
+          bibtex: '@inproceedings{vaswani2017attention,\n  title = {Attention Is All You Need}\n}',
+        },
+      }),
+    });
+  });
+
+  await openApp(page);
+
+  // Non-citation internal link on page 1 navigates directly to page 3 without triggering the academic dialog.
+  const internalLink = page.locator('.page[data-page-number="1"] .annotationLayer a').first();
+  await expect(internalLink).toBeVisible();
+  await internalLink.click();
+  await expect(page.locator('.page[data-page-number="3"] canvas').first()).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Academic paper' })).toHaveCount(0);
+
+  // External DOI link on page 3 is intercepted by the academic-paper plugin.
+  const doiLink = page.locator('.page[data-page-number="3"] .annotationLayer a[href="https://doi.org/10.48550/arXiv.1706.03762"]');
+  await expect(doiLink).toBeVisible();
+  await doiLink.click();
+
+  const dialog = page.getByRole('dialog', { name: 'Academic paper' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Attention Is All You Need');
+  await expect(dialog).toContainText('Ashish Vaswani, Noam Shazeer, Niki Parmar');
+  await expect(dialog).toContainText('Advances in Neural Information Processing Systems');
+  await expect(dialog).toContainText('Cited by 145,000');
+  await expect(dialog).toContainText('Open Access');
+  await expect(dialog).toContainText('The dominant sequence transduction models');
+  await expect(dialog.getByRole('button', { name: 'Annotate PDF' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Copy BibTeX' })).toBeVisible();
+  expect(apiRequests).toEqual([{ href: 'https://doi.org/10.48550/arXiv.1706.03762' }]);
+
+  // Esc closes the academic paper modal.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  // Disable the plugin in the floating toggler menu and verify clicks are no longer intercepted.
+  await openToolbarMenu(page);
+  const toggle = page.getByRole('menuitemcheckbox', { name: 'Academic paper' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+
+  // Neutralize target navigation while disabled so we can assert no dialog or API lookup triggers.
+  await doiLink.evaluate((anchor) => {
+    anchor.addEventListener('click', (event) => event.preventDefault(), { once: true });
+  });
+  await doiLink.click();
+  await expect(dialog).toHaveCount(0);
+  expect(apiRequests).toHaveLength(1);
+});

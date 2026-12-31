@@ -33,6 +33,7 @@ type ViewerOptions = {
   onOutline: (outline: PdfOutlineNode[]) => void;
   onOutlineError: (message: string) => void;
   onNavigate: (fromPage: number, toPage: number) => void;
+  onInternalLink?: (destination: unknown, proceed: () => Promise<void>) => Promise<boolean>;
   onError: (message: string) => void;
 };
 
@@ -628,12 +629,24 @@ export async function createPdfViewerController(options: ViewerOptions): Promise
     if (error && !signal.aborted) options.onError(error.message || 'This page could not be rendered.');
   }, { signal });
 
-  // Record PDF internal-link jumps without taking over PDF.js destination handling.
+  // Record PDF internal-link jumps without taking over PDF.js destination handling,
+  // while letting registered plugins inspect citation destinations before navigating.
   const goToDestination = linkService.goToDestination.bind(linkService);
   linkService.goToDestination = async (destination) => {
-    const previousPage = viewer.currentPageNumber;
-    await goToDestination(destination);
-    if (!signal.aborted) options.onNavigate(previousPage, viewer.currentPageNumber);
+    const proceed = async () => {
+      const previousPage = viewer.currentPageNumber;
+      await goToDestination(destination);
+      if (!signal.aborted) options.onNavigate(previousPage, viewer.currentPageNumber);
+    };
+    if (options.onInternalLink) {
+      try {
+        const intercepted = await options.onInternalLink(destination, proceed);
+        if (intercepted) return;
+      } catch {
+        // Fall back to standard PDF.js navigation if a plugin interceptor fails.
+      }
+    }
+    await proceed();
   };
   const goToLinkPage = linkService.goToPage.bind(linkService);
   linkService.goToPage = (page) => {

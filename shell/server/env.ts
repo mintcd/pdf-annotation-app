@@ -8,6 +8,7 @@ export type Env = Cloudflare.Env & {
   GITHUB_DOCUMENTS_BRANCH?: string;
   GITHUB_DOCUMENTS_CDN_URL?: string;
   GITHUB_DOCUMENTS_ALLOWED_USER_ID?: string;
+  OPENALEX_API_KEY?: string;
 };
 
 export function getEnv(): Env {

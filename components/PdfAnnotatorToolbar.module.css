@@ -812,12 +812,220 @@
   flex-wrap: wrap;
 }
 
+/* Academic paper OpenAlex modal */
+
+.modalCardAcademic {
+  width: min(40rem, calc(100dvw - 2rem));
+}
+
+.academicContent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1.05rem 1.15rem 1.15rem;
+}
+
+.academicHeaderBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.academicPaperTitle {
+  margin: 0;
+  color: var(--ds-color-text);
+  font-size: 1.02rem;
+  font-weight: var(--ds-font-weight-bold);
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.academicAuthors {
+  margin: 0;
+  color: var(--ds-color-text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.48;
+}
+
+.academicInlineToggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ds-color-primary);
+  font: inherit;
+  font-weight: var(--ds-font-weight-semibold);
+  cursor: pointer;
+}
+
+.academicInlineToggle:hover {
+  text-decoration: underline;
+}
+
+.academicInlineToggle:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: var(--ds-focus-ring);
+}
+
+.academicMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.1rem;
+}
+
+.academicMetaPill {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.18rem 0.52rem;
+  border: 1px solid var(--ds-color-border);
+  border-radius: var(--ds-radius-full);
+  color: var(--ds-color-text-secondary);
+  background: var(--ds-color-surface-subtle);
+  font-size: 0.7rem;
+  font-weight: var(--ds-font-weight-medium);
+  line-height: 1.35;
+}
+
+.academicMetaPillAccent {
+  border-color: var(--ds-color-blue-200);
+  color: var(--ds-color-primary);
+  background: var(--ds-color-primary-soft);
+  font-weight: var(--ds-font-weight-semibold);
+}
+
+.academicAbstractSection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--ds-color-border);
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-color-surface-subtle);
+}
+
+.academicSectionLabel {
+  color: var(--ds-color-text-tertiary);
+  font-size: 0.65rem;
+  font-weight: var(--ds-font-weight-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.academicAbstract {
+  margin: 0;
+  color: var(--ds-color-text);
+  font-size: 0.8rem;
+  line-height: 1.56;
+}
+
+.academicAbstractMuted {
+  margin: 0;
+  color: var(--ds-color-text-tertiary);
+  font-size: 0.78rem;
+  font-style: italic;
+}
+
+.academicDetails {
+  padding: 0.55rem 0.75rem;
+  border: 1px dashed var(--ds-color-border-strong);
+  border-radius: var(--ds-radius-lg);
+  color: var(--ds-color-text-secondary);
+  background: var(--ds-color-surface);
+  font-size: 0.74rem;
+}
+
+.academicDetails summary {
+  cursor: pointer;
+  font-weight: var(--ds-font-weight-semibold);
+  color: var(--ds-color-text-secondary);
+}
+
+.academicDetails p {
+  margin: 0.45rem 0 0;
+  line-height: 1.48;
+  word-break: break-word;
+}
+
+.academicActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding-top: 0.1rem;
+}
+
+.academicStateBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 1.15rem;
+}
+
+.academicLoadingRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--ds-color-text);
+  font-size: 0.86rem;
+  font-weight: var(--ds-font-weight-semibold);
+}
+
+.academicSpinner {
+  color: var(--ds-color-primary);
+  animation: academicSpin 900ms linear infinite;
+}
+
+@keyframes academicSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.academicStateHeading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--ds-color-text);
+  font-size: 0.88rem;
+  font-weight: var(--ds-font-weight-bold);
+}
+
+.academicStateHeadingError {
+  color: var(--ds-color-danger, #dc2626);
+}
+
+.academicStateDescription {
+  margin: 0;
+  color: var(--ds-color-text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.academicPreviewSnippet {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--ds-color-border);
+  border-radius: var(--ds-radius-md);
+  color: var(--ds-color-text-secondary);
+  background: var(--ds-color-surface-subtle);
+  font-size: 0.74rem;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .trigger,
   .triggerIcon,
   .menu,
   .modalBackdrop,
-  .modalCard {
+  .modalCard,
+  .academicSpinner {
     animation: none !important;
     transition: none !important;
   }

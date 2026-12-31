@@ -26,6 +26,7 @@ import { countBookmarks } from '../core/pdf/outline.ts';
 import type { PersistenceStatus } from '../core/pdf/viewerState.ts';
 import { useBottomRightAnchorStyle } from '../shell/browser/useViewportAnchor.ts';
 import { Badge, type BadgeTone } from './design-system/badge.ts';
+import AcademicPaperToggle from './AcademicPaperToggle.tsx';
 import AnnotationSidebar from './AnnotationSidebar.tsx';
 import DocumentOutlineSidebar from './DocumentOutlineSidebar.tsx';
 import styles from './PdfAnnotatorToolbar.module.css';
@@ -403,6 +404,8 @@ export function PdfAnnotatorToolbar({
                   </span>
                 </button>
               )}
+
+              <AcademicPaperToggle />
 
               {originalUrl && (
                 <button

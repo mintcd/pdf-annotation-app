@@ -30,6 +30,12 @@ import {
   type PdfViewerController,
   type PdfViewState,
 } from '../shell/pdf/pdfViewerController.ts';
+import {
+  DEFAULT_PDF_PLUGINS,
+  PdfPluginProvider,
+  type InternalLinkInterceptor,
+  type PdfPluginHostContext,
+} from '../shell/plugins/index.ts';
 import { useAuthSession } from '../shell/sync/AuthSyncProvider.tsx';
 import {
   applyAnnotationChangesAtomically,
@@ -42,6 +48,7 @@ import {
 } from '../shell/sync/syncWrites.ts';
 import { useHighlightColors } from '../shell/sync/useHighlightColors.ts';
 import { useOnlineStatus } from '../shell/sync/useOnlineStatus.ts';
+import AcademicPaperDialog from './AcademicPaperDialog.tsx';
 import PdfAnnotatorToolbar, { type PdfOverlayPanel } from './PdfAnnotatorToolbar.tsx';
 import SelectionPanel from './SelectionPanel.tsx';
 
@@ -102,11 +109,33 @@ function PdfWorkspace({
   const [pageHistory, setPageHistory] = useState<PageHistory>(INITIAL_PAGE_HISTORY);
 
   const viewportRef = useRef<HTMLDivElement>(null);
-  const pagesRef = useRef<HTMLDivElement>(null);
+  const pagesRef = useRef<HTMLDivElement | null>(null);
+  const [viewerElement, setViewerElement] = useState<HTMLDivElement | null>(null);
+  const internalLinkInterceptorRef = useRef<InternalLinkInterceptor | null>(null);
   const undoRedoRef = useRef<UndoRedoState>(INITIAL_UNDO_REDO_STATE);
   const writeQueue = useRef<Promise<unknown>>(Promise.resolve());
   const initialSelectionHandled = useRef(false);
   const mounted = useRef(true);
+
+  const attachPagesRef = useCallback((node: HTMLDivElement | null) => {
+    pagesRef.current = node;
+    setViewerElement(node);
+  }, []);
+
+  const registerInternalLinkInterceptor = useCallback(
+    (interceptor: InternalLinkInterceptor | null) => {
+      internalLinkInterceptorRef.current = interceptor;
+    },
+    [],
+  );
+
+  const openPdfInAnnotator = useCallback((pdfUrl: string) => {
+    window.open(`/?url=${encodeURIComponent(pdfUrl)}`, '_blank', 'noopener,noreferrer');
+  }, []);
+
+  const openExternal = useCallback((url: string) => {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }, []);
 
   const activeDocumentId = documentRow?.id ?? source.documentKey;
   const annotationsQuery = useLiveQuery(
@@ -185,6 +214,10 @@ function PdfWorkspace({
         setOutlineLoading(false);
       },
       onNavigate: recordJump,
+      onInternalLink: (destination, proceed) =>
+        internalLinkInterceptorRef.current
+          ? internalLinkInterceptorRef.current(destination, proceed)
+          : Promise.resolve(false),
       onError: setLoadError,
     })
       .then((next) => {
@@ -399,87 +432,110 @@ function PdfWorkspace({
     }
   }, [source]);
 
+  const pluginHost = useMemo<PdfPluginHostContext>(
+    () => ({
+      pdfDocument: controller?.document ?? null,
+      viewerElement,
+      ready: !loading && Boolean(controller),
+      registerInternalLinkInterceptor,
+      openPdfInAnnotator,
+      openExternal,
+    }),
+    [
+      controller,
+      loading,
+      openExternal,
+      openPdfInAnnotator,
+      registerInternalLinkInterceptor,
+      viewerElement,
+    ],
+  );
+
   return (
-    <section className="viewer-shell">
-      <div className="pdf-viewport-frame">
-        <div
-          ref={viewportRef}
-          className="pdfjs-viewport"
-          tabIndex={0}
-          aria-label="PDF document"
-          aria-busy={loading}
-        >
-          <div ref={pagesRef} className="pdfViewer" />
+    <PdfPluginProvider host={pluginHost} plugins={DEFAULT_PDF_PLUGINS}>
+      <section className="viewer-shell">
+        <div className="pdf-viewport-frame">
+          <div
+            ref={viewportRef}
+            className="pdfjs-viewport"
+            tabIndex={0}
+            aria-label="PDF document"
+            aria-busy={loading}
+          >
+            <div ref={attachPagesRef} className="pdfViewer" />
+          </div>
+
+          {loading && <div className="pdfjs-loading" role="status">Opening PDF...</div>}
+
+          {(loadError || documentError || mutationError) && (
+            <div className="viewer-inline-error" role="alert">
+              {loadError || documentError || mutationError}
+            </div>
+          )}
+
+          <SelectionPanel
+            color={activeHighlightColor}
+            selection={selection}
+            highlightColors={colors.data}
+            onCreateHighlight={createHighlight}
+            onColorChange={setHighlightColor}
+            onSelectionClear={() => controller?.clearSelection()}
+          />
         </div>
 
-        {loading && <div className="pdfjs-loading" role="status">Opening PDF...</div>}
-
-        {(loadError || documentError || mutationError) && (
-          <div className="viewer-inline-error" role="alert">
-            {loadError || documentError || mutationError}
-          </div>
-        )}
-
-        <SelectionPanel
-          color={activeHighlightColor}
-          selection={selection}
+        <PdfAnnotatorToolbar
+          panel={panel}
+          onPanelChange={setPanel}
+          documentTitle={resolvedTitle}
+          documentDetail={documentDetail}
+          originalUrl={source.kind === 'remote' ? source.originalUrl : undefined}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={onToggleFullscreen}
+          onBackToDashboard={onBackToDashboard}
+          currentPage={view.currentPage}
+          totalPages={view.totalPages}
+          zoom={view.zoom}
+          canJumpBack={canJumpBack}
+          canJumpForward={canJumpForward}
+          onJumpBack={() => navigateJumpHistory(-1)}
+          onJumpForward={() => navigateJumpHistory(1)}
+          onPageChange={goToPage}
+          onZoomIn={() => controller?.zoomIn()}
+          onZoomOut={() => controller?.zoomOut()}
+          onFitWidth={() => controller?.fitWidth()}
+          canUndo={!writing && historyState.canUndo}
+          canRedo={!writing && historyState.canRedo}
+          onUndo={() => navigateHistory(false)}
+          onRedo={() => navigateHistory(true)}
+          onDownload={download}
+          downloading={downloading || loading || !controller || !documentRow || !ready}
+          persistenceStatus={persistenceStatus}
+          annotations={annotationRows}
           highlightColors={colors.data}
-          onCreateHighlight={createHighlight}
-          onColorChange={setHighlightColor}
-          onSelectionClear={() => controller?.clearSelection()}
+          selectedAnnotationId={selectedId}
+          onSelectAnnotation={(row) => {
+            setSelectedId(row.id);
+            goToPage(row.pageIndex + 1);
+          }}
+          onLocateAnnotation={(row) => {
+            setSelectedId(row.id);
+            setPanel('closed');
+            goToPage(row.pageIndex + 1);
+          }}
+          onAnnotationColorChange={(row, color) => editAnnotation(row, { color })}
+          onAnnotationCommentChange={(row, comment) => editAnnotation(row, { comment: comment.trim() || null })}
+          onDeleteAnnotation={handleDeleteAnnotation}
+          outline={outline}
+          outlineLoading={outlineLoading}
+          outlineError={outlineError}
+          onOutlineChange={(items) => {
+            setOutline(items);
+            setOutlineEdited(true);
+          }}
         />
-      </div>
 
-      <PdfAnnotatorToolbar
-        panel={panel}
-        onPanelChange={setPanel}
-        documentTitle={resolvedTitle}
-        documentDetail={documentDetail}
-        originalUrl={source.kind === 'remote' ? source.originalUrl : undefined}
-        isFullscreen={isFullscreen}
-        onToggleFullscreen={onToggleFullscreen}
-        onBackToDashboard={onBackToDashboard}
-        currentPage={view.currentPage}
-        totalPages={view.totalPages}
-        zoom={view.zoom}
-        canJumpBack={canJumpBack}
-        canJumpForward={canJumpForward}
-        onJumpBack={() => navigateJumpHistory(-1)}
-        onJumpForward={() => navigateJumpHistory(1)}
-        onPageChange={goToPage}
-        onZoomIn={() => controller?.zoomIn()}
-        onZoomOut={() => controller?.zoomOut()}
-        onFitWidth={() => controller?.fitWidth()}
-        canUndo={!writing && historyState.canUndo}
-        canRedo={!writing && historyState.canRedo}
-        onUndo={() => navigateHistory(false)}
-        onRedo={() => navigateHistory(true)}
-        onDownload={download}
-        downloading={downloading || loading || !controller || !documentRow || !ready}
-        persistenceStatus={persistenceStatus}
-        annotations={annotationRows}
-        highlightColors={colors.data}
-        selectedAnnotationId={selectedId}
-        onSelectAnnotation={(row) => {
-          setSelectedId(row.id);
-          goToPage(row.pageIndex + 1);
-        }}
-        onLocateAnnotation={(row) => {
-          setSelectedId(row.id);
-          setPanel('closed');
-          goToPage(row.pageIndex + 1);
-        }}
-        onAnnotationColorChange={(row, color) => editAnnotation(row, { color })}
-        onAnnotationCommentChange={(row, comment) => editAnnotation(row, { comment: comment.trim() || null })}
-        onDeleteAnnotation={handleDeleteAnnotation}
-        outline={outline}
-        outlineLoading={outlineLoading}
-        outlineError={outlineError}
-        onOutlineChange={(items) => {
-          setOutline(items);
-          setOutlineEdited(true);
-        }}
-      />
-    </section>
+        <AcademicPaperDialog />
+      </section>
+    </PdfPluginProvider>
   );
 }
