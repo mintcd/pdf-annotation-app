@@ -28,10 +28,12 @@ import {
 import { Badge } from './design-system/badge.ts';
 import { Button } from './design-system/button.ts';
 import { IconButton } from './design-system/icon-button.ts';
-import { Panel, PanelBody, PanelFooter, PanelHeader } from './design-system/panel.ts';
+import styles from './PdfAnnotatorToolbar.module.css';
 
 type DocumentOutlineSidebarProps = {
   readonly outline: PdfOutlineNode[];
+  readonly documentTitle?: string;
+  readonly documentDetail?: string;
   readonly loading: boolean;
   readonly error?: string;
   readonly currentPage: number;
@@ -43,6 +45,8 @@ type DocumentOutlineSidebarProps = {
 
 export default function DocumentOutlineSidebar({
   outline: bookmarks,
+  documentTitle = 'PDF document',
+  documentDetail = 'Current document',
   loading,
   error,
   currentPage,
@@ -117,137 +121,168 @@ export default function DocumentOutlineSidebar({
   };
 
   return (
-    <Panel
-      as="aside"
-      variant="glass"
-      className="annotation-sidebar document-outline-sidebar"
-      aria-label="PDF table of contents"
-    >
-      <PanelHeader className="sidebar-header">
-        <div>
-          <strong>Table of contents</strong>
-          <Badge size="small">{status === 'ready' ? itemCount : '...'}</Badge>
-        </div>
-        <IconButton label="Close table of contents" size="small" onClick={onClose}>
-          <X aria-hidden="true" />
-        </IconButton>
-      </PanelHeader>
+    <div className={styles.modalBackdrop}>
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Close table of contents modal"
+        className={styles.modalOverlay}
+        onClick={onClose}
+      />
 
-      <PanelBody className="annotation-panel-body">
-        <div className="outline-actions" aria-label="Table of contents actions">
-          <Button
-            variant="secondary"
-            size="small"
-            leadingIcon={<Plus aria-hidden="true" />}
-            disabled={status !== 'ready'}
-            onClick={() => startDraft('sibling')}
-          >
-            Add outline
-          </Button>
-          <Button
-            variant="secondary"
-            size="small"
-            leadingIcon={<CornerDownRight aria-hidden="true" />}
-            disabled={status !== 'ready' || !selectedBookmark}
-            onClick={() => startDraft('child')}
-          >
-            Add sub-outline
-          </Button>
-          <IconButton
-            label="Edit outline"
-            size="small"
-            disabled={status !== 'ready' || !selectedBookmark}
-            onClick={() => startDraft('edit')}
-          >
-            <Pencil aria-hidden="true" />
-          </IconButton>
-          <IconButton
-            label="Delete outline"
-            size="small"
-            tone="danger"
-            disabled={status !== 'ready' || !selectedBookmark}
-            onClick={deleteSelected}
-          >
-            <Trash2 aria-hidden="true" />
-          </IconButton>
-        </div>
-
-        {draft && (
-          <form
-            className="outline-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              saveDraft();
-            }}
-          >
-            <label>
-              <span>Name</span>
-              <input
-                value={draft.title}
-                onChange={(event) => setDraft({ ...draft, title: event.target.value, error: '' })}
-              />
-            </label>
-            <label>
-              <span>Page</span>
-              <input
-                value={draft.pageDraft}
-                inputMode="numeric"
-                onChange={(event) =>
-                  setDraft({
-                    ...draft,
-                    pageDraft: event.target.value.replace(/\D/g, ''),
-                    error: '',
-                  })
-                }
-              />
-            </label>
-            {draft.error && <p className="outline-form-error">{draft.error}</p>}
-            <div className="outline-form-actions">
-              <Button type="submit" size="small" leadingIcon={<Save aria-hidden="true" />}>
-                Save
-              </Button>
-              <Button variant="ghost" size="small" onClick={() => setDraft(null)}>
-                Cancel
-              </Button>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="PDF table of contents"
+        className={`${styles.modalCard} ${styles.modalCardOutline}`}
+      >
+        <header className={styles.modalHeader}>
+          <div className={styles.modalHeaderIdentity}>
+            <span className={styles.modalBrandMark} aria-hidden="true">
+              <ListTree size={17} />
+            </span>
+            <div className={styles.modalTitleBlock}>
+              <div className={styles.modalTitleRow}>
+                <h2 className={styles.modalTitle}>Table of contents</h2>
+                <Badge tone="neutral" size="small">
+                  {status === 'ready' ? itemCount : '...'}
+                </Badge>
+              </div>
+              <span className={styles.modalSubtitle} title={documentDetail}>
+                {documentTitle} · {documentDetail}
+              </span>
             </div>
-          </form>
-        )}
-
-        {status === 'loading' && (
-          <div className="empty-state">
-            <ListTree size={22} aria-hidden="true" />
-            <p>Loading table of contents...</p>
           </div>
-        )}
 
-        {status === 'error' && (
-          <div className="outline-error" role="alert">
-            {error}
+          <div className={styles.modalHeaderActions}>
+            <IconButton label="Close table of contents" title="Close" size="small" onClick={onClose}>
+              <X size={15} aria-hidden="true" />
+            </IconButton>
           </div>
-        )}
+        </header>
 
-        {status === 'ready' && bookmarks.length === 0 && (
-          <div className="empty-state">
-            <BookOpen size={22} aria-hidden="true" />
-            <p>This PDF does not include a document outline.</p>
+        <div className={styles.modalBody}>
+          <div className="outline-actions" aria-label="Table of contents actions">
+            <Button
+              variant="secondary"
+              size="small"
+              leadingIcon={<Plus aria-hidden="true" />}
+              disabled={status !== 'ready'}
+              onClick={() => startDraft('sibling')}
+            >
+              Add outline
+            </Button>
+            <Button
+              variant="secondary"
+              size="small"
+              leadingIcon={<CornerDownRight aria-hidden="true" />}
+              disabled={status !== 'ready' || !selectedBookmark}
+              onClick={() => startDraft('child')}
+            >
+              Add sub-outline
+            </Button>
+            <IconButton
+              label="Edit outline"
+              size="small"
+              disabled={status !== 'ready' || !selectedBookmark}
+              onClick={() => startDraft('edit')}
+            >
+              <Pencil aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              label="Delete outline"
+              size="small"
+              tone="danger"
+              disabled={status !== 'ready' || !selectedBookmark}
+              onClick={deleteSelected}
+            >
+              <Trash2 aria-hidden="true" />
+            </IconButton>
           </div>
-        )}
 
-        {status === 'ready' && bookmarks.length > 0 && (
-          <OutlineList
-            bookmarks={bookmarks}
-            level={0}
-            onActivate={activateTarget}
-            onSelect={setSelectedPath}
-            selectedPath={selectedPath}
-          />
-        )}
-      </PanelBody>
+          {draft && (
+            <form
+              className="outline-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                saveDraft();
+              }}
+            >
+              <label>
+                <span>Name</span>
+                <input
+                  value={draft.title}
+                  onChange={(event) => setDraft({ ...draft, title: event.target.value, error: '' })}
+                />
+              </label>
+              <label>
+                <span>Page</span>
+                <input
+                  value={draft.pageDraft}
+                  inputMode="numeric"
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      pageDraft: event.target.value.replace(/\D/g, ''),
+                      error: '',
+                    })
+                  }
+                />
+              </label>
+              {draft.error && <p className="outline-form-error">{draft.error}</p>}
+              <div className="outline-form-actions">
+                <Button type="submit" size="small" leadingIcon={<Save aria-hidden="true" />}>
+                  Save
+                </Button>
+                <Button variant="ghost" size="small" onClick={() => setDraft(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
 
-      <PanelFooter className="sidebar-footer">
-        Outline edits are included when you download this PDF.
-      </PanelFooter>
-    </Panel>
+          {status === 'loading' && (
+            <div className={styles.modalEmptyState} role="status">
+              <span className={styles.modalEmptyIcon} aria-hidden="true">
+                <ListTree size={18} />
+              </span>
+              <h3>Loading table of contents...</h3>
+            </div>
+          )}
+
+          {status === 'error' && (
+            <div className="outline-error" role="alert">
+              {error}
+            </div>
+          )}
+
+          {status === 'ready' && bookmarks.length === 0 && (
+            <div className={styles.modalEmptyState} role="status">
+              <span className={styles.modalEmptyIcon} aria-hidden="true">
+                <BookOpen size={18} />
+              </span>
+              <h3>No document outline</h3>
+              <p>This PDF does not include an outline. Add entries above and export to save them.</p>
+            </div>
+          )}
+
+          {status === 'ready' && bookmarks.length > 0 && (
+            <OutlineList
+              bookmarks={bookmarks}
+              level={0}
+              onActivate={activateTarget}
+              onSelect={setSelectedPath}
+              selectedPath={selectedPath}
+            />
+          )}
+        </div>
+
+        <footer className={styles.modalFooter}>
+          <span>Outline edits are included when you download this PDF</span>
+          <kbd className={styles.shortcut}>Esc</kbd>
+        </footer>
+      </div>
+    </div>
   );
 }
 

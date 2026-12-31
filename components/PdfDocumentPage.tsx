@@ -1,9 +1,8 @@
 'use client';
 
-import { ArrowLeft, ExternalLink, FileText } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from './design-system/button.ts';
-import { IconButton } from './design-system/icon-button.ts';
 import { useLiveQuery } from '../lib/sync.ts';
 import { documentFromRow } from '../core/domain/records.ts';
 import { createRemotePdfSource, type RemotePdfSource } from '../core/pdf/source.ts';
@@ -86,7 +85,7 @@ function AuthenticatedPdfDocumentPage({
   readonly source: RemotePdfSource;
   readonly initialAnnotationId?: string;
 }) {
-  const [chromeVisible, setChromeVisible] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const pageRef = useRef<HTMLElement>(null);
   const documentQuery = useLiveQuery((q) =>
     q.from('Document').select().where('sourceKey', '=', source.documentKey).limit(1),
@@ -99,7 +98,7 @@ function AuthenticatedPdfDocumentPage({
 
   useEffect(() => {
     const handleFullscreenChange = () => {
-      if (!document.fullscreenElement) setChromeVisible(true);
+      setIsFullscreen(Boolean(document.fullscreenElement));
     };
 
     document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -107,19 +106,15 @@ function AuthenticatedPdfDocumentPage({
   }, []);
 
   const toggleFullscreen = useCallback(() => {
-    const nextVisible = !chromeVisible;
     const page = pageRef.current;
+    if (!page || !document.fullscreenEnabled) return;
 
-    setChromeVisible(nextVisible);
-
-    if (page && document.fullscreenEnabled) {
-      if (nextVisible && document.fullscreenElement) {
-        void document.exitFullscreen().catch(() => undefined);
-      } else if (!nextVisible && !document.fullscreenElement) {
-        void page.requestFullscreen().catch(() => undefined);
-      }
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void page.requestFullscreen().catch(() => undefined);
     }
-  }, [chromeVisible]);
+  }, []);
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -130,42 +125,14 @@ function AuthenticatedPdfDocumentPage({
   }, [documentTitle]);
 
   return (
-    <main
-      ref={pageRef}
-      className={`pdf-document-page${chromeVisible ? '' : ' is-chrome-hidden'}`}
-    >
-      <header className="document-header">
-        <IconButton
-          label="Back to dashboard"
-          title="Back to dashboard"
-          onClick={() => window.location.assign('/')}
-        >
-          <ArrowLeft aria-hidden="true" />
-        </IconButton>
-
-        <div className="document-identity">
-          <span className="document-mark" aria-hidden="true"><FileText /></span>
-          <span>
-            <strong>{documentTitle}</strong>
-            <small title={source.originalUrl}>{source.originalUrl}</small>
-          </span>
-        </div>
-
-        <Button
-          variant="secondary"
-          size="small"
-          leadingIcon={<ExternalLink aria-hidden="true" />}
-          onClick={() => window.open(source.originalUrl, '_blank', 'noopener,noreferrer')}
-        >
-          Original PDF
-        </Button>
-      </header>
-
+    <main ref={pageRef} className="pdf-document-page">
       <PDFViewer
         source={source}
+        documentTitle={documentTitle}
         initialAnnotationId={initialAnnotationId}
-        chromeVisible={chromeVisible}
-        onChromeToggle={toggleFullscreen}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={toggleFullscreen}
+        onBackToDashboard={() => window.location.assign('/')}
       />
     </main>
   );

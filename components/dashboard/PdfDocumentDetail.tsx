@@ -6,22 +6,25 @@ import {
   Clock3,
   Edit2,
   ExternalLink,
-  FileSearch,
   FileText,
   Highlighter,
+  Layers3,
   MessageSquare,
+  Save,
   Trash2,
   X,
 } from 'lucide-react';
-import type { CSSProperties, FormEvent } from 'react';
-import { Badge } from '../design-system/badge.ts';
+import type { FormEvent } from 'react';
 import { Button } from '../design-system/button.ts';
-import { Card } from '../design-system/card.ts';
-import { IconButton } from '../design-system/icon-button.ts';
 import { AnnotationNoteEditor } from '../AnnotationNoteEditor.tsx';
+import {
+  highlightColorSemantics,
+  type HighlightColor,
+} from '../../core/domain/highlightColors.ts';
 import {
   documentRemoteUrl,
   formatUpdatedAt,
+  highlightTint,
   type DocumentSummary,
 } from '../../core/domain/library.ts';
 import type { PdfAnnotationRecord } from '../../core/domain/records.ts';
@@ -34,6 +37,7 @@ export type EditingCommentState = {
 
 export function PdfDocumentDetail({
   document,
+  highlightColors,
   deleting,
   editingComment,
   editingTitle,
@@ -54,6 +58,7 @@ export function PdfDocumentDetail({
   onUpdateDraftComment,
 }: {
   readonly document: DocumentSummary;
+  readonly highlightColors: readonly HighlightColor[];
   readonly deleting: boolean;
   readonly editingComment: EditingCommentState | null;
   readonly editingTitle: boolean;
@@ -107,37 +112,38 @@ export function PdfDocumentDetail({
                         disabled={savingTitle}
                         autoFocus
                       />
-                      <IconButton
-                        className="dashboard-title-action"
-                        label="Save PDF title"
-                        title="Save title"
+                      <button
                         type="submit"
+                        className="dashboard-title-action"
+                        aria-label="Save PDF title"
+                        title="Save title"
                         disabled={savingTitle}
                       >
                         <Check aria-hidden="true" />
-                      </IconButton>
-                      <IconButton
+                      </button>
+                      <button
+                        type="button"
                         className="dashboard-title-action"
-                        label="Cancel title edit"
+                        onClick={onCancelTitleEdit}
+                        aria-label="Cancel title edit"
                         title="Cancel"
                         disabled={savingTitle}
-                        onClick={onCancelTitleEdit}
                       >
                         <X aria-hidden="true" />
-                      </IconButton>
+                      </button>
                     </form>
                   ) : (
                     <>
                       <h1 className="dashboard-hero-title">{document.title}</h1>
-                      <IconButton
-                        className="dashboard-title-edit-button"
-                        label={`Edit title for ${document.title}`}
-                        title="Edit title"
-                        size="small"
+                      <button
+                        type="button"
+                        className="dashboard-icon-button dashboard-title-edit-button"
                         onClick={onTitleEdit}
+                        aria-label={`Edit title for ${document.title}`}
+                        title="Edit title"
                       >
                         <Edit2 aria-hidden="true" />
-                      </IconButton>
+                      </button>
                     </>
                   )}
                 </div>
@@ -159,8 +165,8 @@ export function PdfDocumentDetail({
               )}
               <div className="dashboard-meta-row">
                 <span className="dashboard-meta-chip">
-                  <Highlighter aria-hidden="true" />
-                  {document.annotations.length} highlight{document.annotations.length === 1 ? '' : 's'}
+                  <Layers3 aria-hidden="true" />
+                  {document.annotations.length} annotation{document.annotations.length === 1 ? '' : 's'}
                 </span>
                 <span className="dashboard-meta-chip">
                   <Clock3 aria-hidden="true" />
@@ -170,22 +176,24 @@ export function PdfDocumentDetail({
             </div>
 
             <div className="dashboard-hero-actions">
-              <Button
-                variant="primary"
+              <button
+                type="button"
+                className="dashboard-button dashboard-button-primary"
                 disabled={!url}
-                trailingIcon={<ExternalLink aria-hidden="true" />}
                 onClick={() => onOpenDocument()}
               >
-                Open PDF
-              </Button>
-              <Button
-                variant="danger"
-                loading={deleting}
-                leadingIcon={<Trash2 aria-hidden="true" />}
+                Open annotator
+                <ExternalLink aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="dashboard-button dashboard-button-danger"
                 onClick={onDeleteDocument}
+                disabled={deleting}
               >
-                Delete
-              </Button>
+                <Trash2 aria-hidden="true" />
+                {deleting ? 'Deleting...' : 'Delete'}
+              </button>
             </div>
           </div>
         </div>
@@ -202,17 +210,20 @@ export function PdfDocumentDetail({
           </div>
 
           {document.annotations.length === 0 ? (
-            <Card className="dashboard-empty-annotations" variant="subtle">
-              <FileSearch aria-hidden="true" />
+            <div className="dashboard-empty-annotations" role="status">
+              <span className="dashboard-empty-annotations-icon" aria-hidden="true">
+                <Highlighter size={18} />
+              </span>
               <h3>No highlights yet</h3>
-              <p>Open this PDF and select text to create the first annotation.</p>
-            </Card>
+              <p>Open this PDF and select text to capture your first annotation.</p>
+            </div>
           ) : (
-            <div className="dashboard-detail-annotation-list">
+            <div className="dashboard-detail-annotation-list" role="list">
               {document.annotations.map((annotation) => (
                 <AnnotationDetailCard
                   key={annotation.id}
                   annotation={annotation}
+                  semantics={highlightColorSemantics(highlightColors, annotation.color)}
                   disabled={!url}
                   editingComment={
                     editingComment?.documentId === document.id
@@ -239,6 +250,7 @@ export function PdfDocumentDetail({
 
 function AnnotationDetailCard({
   annotation,
+  semantics,
   disabled,
   editingComment,
   saving,
@@ -250,6 +262,7 @@ function AnnotationDetailCard({
   onUpdateDraftComment,
 }: {
   readonly annotation: PdfAnnotationRecord;
+  readonly semantics: string;
   readonly disabled: boolean;
   readonly editingComment: EditingCommentState | null;
   readonly saving: boolean;
@@ -261,17 +274,30 @@ function AnnotationDetailCard({
   readonly onUpdateDraftComment: (comment: string) => void;
 }) {
   return (
-    <article className="dashboard-detail-annotation-card">
-      <div className="dashboard-annotation-topline">
-        <Badge tone="blue" size="small">Page {annotation.pageIndex + 1}</Badge>
+    <article className="dashboard-detail-annotation-card" role="listitem">
+      <div className="dashboard-card-header">
         <span
-          className="dashboard-highlight-color"
-          style={{ '--highlight-color': annotation.color } as CSSProperties}
-          aria-label={`Highlight color ${annotation.color}`}
+          className="dashboard-card-marker"
+          style={{
+            background: annotation.color,
+            boxShadow: `0 0 0 3px ${highlightTint(annotation.color, 0.2)}`,
+          }}
+          aria-hidden="true"
         />
+        <span className="dashboard-card-eyebrow">
+          Page {annotation.pageIndex + 1} · {semantics}
+        </span>
       </div>
 
-      <blockquote>{annotation.text || 'Selected text'}</blockquote>
+      <blockquote
+        className="dashboard-card-quote"
+        style={{
+          borderLeftColor: annotation.color,
+          background: `linear-gradient(90deg, ${highlightTint(annotation.color, 0.18)}, ${highlightTint(annotation.color, 0.07)})`,
+        }}
+      >
+        {annotation.text || 'Selected text'}
+      </blockquote>
 
       {editingComment ? (
         <form
@@ -281,75 +307,86 @@ function AnnotationDetailCard({
             onSaveComment();
           }}
         >
+          <span className="dashboard-comment-editor-label">Note</span>
           <AnnotationNoteEditor
             value={editingComment.comment}
             label={`Note for page ${annotation.pageIndex + 1}`}
-            placeholder="Add a note"
+            placeholder="Add context, a question, or a reminder..."
             disabled={saving}
             autoFocus
             onChange={onUpdateDraftComment}
             onEscape={onCancelCommentEdit}
           />
-          <div className="dashboard-comment-actions">
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={saving}
-              leadingIcon={<X aria-hidden="true" />}
-              onClick={onCancelCommentEdit}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="small"
-              loading={saving}
-              leadingIcon={<Check aria-hidden="true" />}
-            >
-              Save note
-            </Button>
+          <div className="dashboard-comment-footer">
+            <span className="dashboard-comment-hint">Esc to cancel</span>
+            <div className="dashboard-comment-actions">
+              <Button
+                type="button"
+                variant="ghost"
+                size="small"
+                disabled={saving}
+                leadingIcon={<X size={12} aria-hidden="true" />}
+                onClick={onCancelCommentEdit}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="small"
+                loading={saving}
+                leadingIcon={<Save size={12} aria-hidden="true" />}
+              >
+                Save note
+              </Button>
+            </div>
           </div>
         </form>
       ) : annotation.comment ? (
-        <AnnotationNoteEditor
-          className="dashboard-annotation-comment"
-          value={annotation.comment}
-          editing={false}
-          label={`Note for page ${annotation.pageIndex + 1}`}
-          onChange={() => undefined}
-          onStartEditing={onStartCommentEdit}
-        />
+        <div className="dashboard-card-comment-section">
+          <span className="dashboard-card-comment-icon" aria-hidden="true">
+            <MessageSquare size={12} />
+          </span>
+          <AnnotationNoteEditor
+            className="dashboard-card-comment-text"
+            value={annotation.comment}
+            editing={false}
+            label={`Note for page ${annotation.pageIndex + 1}`}
+            onChange={() => undefined}
+            onStartEditing={onStartCommentEdit}
+          />
+        </div>
       ) : null}
 
-      <div className="dashboard-annotation-actions">
-        <button
-          type="button"
-          className="dashboard-inline-action"
-          disabled={disabled}
-          onClick={onOpen}
-        >
-          <ExternalLink aria-hidden="true" />
-          Open highlight
-        </button>
-        <button
-          type="button"
-          className="dashboard-inline-action"
-          onClick={onStartCommentEdit}
-        >
-          <MessageSquare aria-hidden="true" />
-          {annotation.comment ? 'Edit note' : 'Add note'}
-        </button>
-        <button
-          type="button"
-          className="dashboard-inline-action dashboard-inline-action-danger"
-          disabled={saving}
-          onClick={onDelete}
-        >
-          <Trash2 aria-hidden="true" />
-          Delete
-        </button>
-      </div>
+      {!editingComment && (
+        <div className="dashboard-annotation-actions">
+          <Button
+            size="small"
+            variant="ghost"
+            disabled={disabled}
+            leadingIcon={<ExternalLink size={12} aria-hidden="true" />}
+            onClick={onOpen}
+          >
+            Open highlight
+          </Button>
+          <Button
+            size="small"
+            variant="ghost"
+            leadingIcon={<Edit2 size={12} aria-hidden="true" />}
+            onClick={onStartCommentEdit}
+          >
+            {annotation.comment ? 'Edit note' : 'Add note'}
+          </Button>
+          <Button
+            size="small"
+            variant="danger"
+            disabled={saving}
+            leadingIcon={<Trash2 size={12} aria-hidden="true" />}
+            onClick={onDelete}
+          >
+            Delete
+          </Button>
+        </div>
+      )}
     </article>
   );
 }

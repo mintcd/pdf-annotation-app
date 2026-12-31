@@ -10,20 +10,22 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Button } from './design-system/button.ts';
-import { TextField } from './design-system/text-field.ts';
 import { useDatabase, useLiveQuery, useSyncStatus } from '../lib/sync.ts';
 import type { HighlightColor } from '../core/domain/highlightColors.ts';
 import {
   buildDocumentDeletePlan,
   composeDocumentSummaries,
   documentRemoteUrl,
-  filterDocumentSummaries,
+  filterDocumentSummariesWithOptions,
+  groupDocumentSummaries,
   planGithubDocumentRelink,
   remotePdfOpenHref,
   syncPresentation,
   toAbsoluteHttpUrl,
   type DocumentSummary,
+  type LibraryGroupBy,
+  type LibrarySortBy,
+  type LibraryViewMode,
 } from '../core/domain/library.ts';
 import {
   annotationFromRow,
@@ -47,6 +49,10 @@ import {
   mergeGithubDocumentsFetch,
   type GithubDocumentsReplica,
 } from '../core/github/replica.ts';
+import {
+  readDashboardPreferences,
+  writeDashboardPreferences,
+} from '../shell/browser/dashboardPreferencesStore.ts';
 import {
   readGithubDocumentsReplica,
   writeGithubDocumentsReplica,
@@ -101,10 +107,10 @@ function DashboardSessionLoading() {
         <section className="dashboard-auth-panel" aria-busy="true">
           <div className="dashboard-auth-brand">
             <span className="dashboard-brand-mark" aria-hidden="true"><Layers3 /></span>
-            <span>
-              <strong>Annotation Studio</strong>
-              <small>Opening session</small>
-            </span>
+            <div>
+              <h1 className="dashboard-auth-title">Annotation Studio</h1>
+              <p className="dashboard-auth-subtitle">Opening session</p>
+            </div>
           </div>
           <p className="dashboard-auth-status">Loading...</p>
         </section>
@@ -157,10 +163,10 @@ function AuthDashboard({ auth }: { readonly auth: AuthSessionContextValue }) {
         <section className="dashboard-auth-panel">
           <div className="dashboard-auth-brand">
             <span className="dashboard-brand-mark" aria-hidden="true"><Layers3 /></span>
-            <span>
-              <strong>Annotation Studio</strong>
-              <small>Account</small>
-            </span>
+            <div>
+              <h1 className="dashboard-auth-title">Annotation Studio</h1>
+              <p className="dashboard-auth-subtitle">Account</p>
+            </div>
           </div>
 
           <div className="dashboard-auth-tabs" role="tablist" aria-label="Account mode">
@@ -193,23 +199,34 @@ function AuthDashboard({ auth }: { readonly auth: AuthSessionContextValue }) {
           </div>
 
           <form className="dashboard-auth-form" onSubmit={submitAuth}>
-            <TextField
-              label="Username"
-              autoComplete="username"
-              value={username}
-              leadingIcon={<User aria-hidden="true" />}
-              required
-              onChange={(event) => setUsername(event.target.value)}
-            />
-            <TextField
-              label="Password"
-              type="password"
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              value={password}
-              leadingIcon={<Lock aria-hidden="true" />}
-              required
-              onChange={(event) => setPassword(event.target.value)}
-            />
+            <label className="dashboard-auth-field">
+              <span>Username</span>
+              <span className="dashboard-auth-input-row">
+                <User aria-hidden="true" />
+                <input
+                  className="dashboard-input"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  required
+                />
+              </span>
+            </label>
+
+            <label className="dashboard-auth-field">
+              <span>Password</span>
+              <span className="dashboard-auth-input-row">
+                <Lock aria-hidden="true" />
+                <input
+                  className="dashboard-input"
+                  type="password"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                />
+              </span>
+            </label>
 
             {authError && (
               <p className="dashboard-auth-error" role="alert">
@@ -217,17 +234,16 @@ function AuthDashboard({ auth }: { readonly auth: AuthSessionContextValue }) {
               </p>
             )}
 
-            <Button
+            <button
               type="submit"
-              variant="primary"
-              fullWidth
-              loading={submitting}
-              leadingIcon={mode === 'login'
+              className="dashboard-button dashboard-button-primary"
+              disabled={submitting}
+            >
+              {mode === 'login'
                 ? <LogIn aria-hidden="true" />
                 : <UserPlus aria-hidden="true" />}
-            >
-              {mode === 'login' ? 'Login' : 'Create account'}
-            </Button>
+              {submitting ? 'Working...' : mode === 'login' ? 'Login' : 'Create account'}
+            </button>
           </form>
         </section>
       </main>
@@ -243,6 +259,18 @@ function AuthenticatedDashboard() {
   const docsQuery = useLiveQuery((q) => q.from('Document').select(), { syncOnMount: true });
   const annotationsQuery = useLiveQuery((q) => q.from('Annotation').select());
   const highlightColors = useHighlightColors();
+
+  const [initialPreferences] = useState(() => readDashboardPreferences());
+  const [sortBy, setSortBy] = useState<LibrarySortBy>(initialPreferences.sortBy);
+  const [groupBy, setGroupBy] = useState<LibraryGroupBy>(initialPreferences.groupBy);
+  const [viewMode, setViewMode] = useState<LibraryViewMode>(initialPreferences.viewMode);
+  const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<string[]>(
+    () => [...initialPreferences.collapsedGroupKeys],
+  );
+  const [githubStorageOpen, setGithubStorageOpen] = useState(initialPreferences.githubStorageOpen);
+  const [hasNoteOnly, setHasNoteOnly] = useState(false);
+  const [selectedColors, setSelectedColors] = useState<string[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [newUrl, setNewUrl] = useState('');
   const [urlError, setUrlError] = useState('');
@@ -278,6 +306,31 @@ function AuthenticatedDashboard() {
   const [githubMutationError, setGithubMutationError] = useState<string | null>(null);
   const githubReplicaRef = useRef<GithubDocumentsReplica | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
+
+  const collapsedGroups = useMemo(() => new Set(collapsedGroupKeys), [collapsedGroupKeys]);
+
+  const toggleGroupCollapsed = (groupKey: string) => {
+    setCollapsedGroupKeys((previous) =>
+      previous.includes(groupKey)
+        ? previous.filter((key) => key !== groupKey)
+        : [...previous, groupKey],
+    );
+  };
+
+  useEffect(() => {
+    writeDashboardPreferences({
+      sortBy,
+      groupBy,
+      viewMode,
+      collapsedGroupKeys,
+      githubStorageOpen,
+    });
+  }, [collapsedGroupKeys, githubStorageOpen, groupBy, sortBy, viewMode]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   const loadGithubDocuments = useCallback(async (path: string) => {
     if (!githubReplicaRef.current) {
@@ -345,8 +398,9 @@ function AuthenticatedDashboard() {
   }, []);
 
   useEffect(() => {
+    if (!githubStorageOpen) return;
     void loadGithubDocuments(githubPath);
-  }, [githubPath, loadGithubDocuments]);
+  }, [githubPath, githubStorageOpen, loadGithubDocuments]);
 
   const documents = useMemo<DocumentSummary[]>(() => {
     const docRecords = docsQuery.rows.map(documentFromRow);
@@ -354,17 +408,52 @@ function AuthenticatedDashboard() {
     return composeDocumentSummaries(docRecords, annRecords);
   }, [docsQuery.rows, annotationsQuery.rows]);
 
+  const activeColors = useMemo(() => {
+    if (selectedColors.length === 0) return selectedColors;
+    const validColors = new Set(highlightColors.data.map((entry) => entry.color.toLowerCase()));
+    return selectedColors.filter((color) => validColors.has(color.toLowerCase()));
+  }, [highlightColors.data, selectedColors]);
+
   const filteredDocuments = useMemo(
-    () => filterDocumentSummaries(documents, searchQuery),
-    [documents, searchQuery],
+    () =>
+      filterDocumentSummariesWithOptions(documents, {
+        searchQuery,
+        hasNoteOnly,
+        colors: activeColors,
+      }),
+    [activeColors, documents, hasNoteOnly, searchQuery],
   );
+
+  const groupedDocuments = useMemo(
+    () => groupDocumentSummaries(filteredDocuments, groupBy, sortBy, nowMs),
+    [filteredDocuments, groupBy, nowMs, sortBy],
+  );
+
+  const toggleColorFilter = (color: string) => {
+    const normalized = color.toLowerCase();
+    setSelectedColors((previous) =>
+      previous.includes(normalized)
+        ? previous.filter((entry) => entry !== normalized)
+        : [...previous, normalized],
+    );
+  };
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setHasNoteOnly(false);
+    setSelectedColors([]);
+  };
 
   const selectedDocument = selectedId
     ? documents.find((document) => document.id === selectedId) ?? null
     : null;
   const totalAnnotations = documents.reduce((total, document) => total + document.annotations.length, 0);
 
-  const dataError = docsQuery.error ?? annotationsQuery.error ?? auth.sessionError ?? (status.state === 'error' ? status.lastError : undefined);
+  const dataError =
+    docsQuery.error
+    ?? annotationsQuery.error
+    ?? auth.sessionError
+    ?? (status.state === 'error' ? status.lastError : undefined);
   const syncInfo = syncPresentation({
     state: status.state,
     ready,
@@ -499,7 +588,9 @@ function AuthenticatedDashboard() {
 
       invalidateGithubReplica();
       setGithubUploadMessage(successMessage(body as GithubDocumentsMutationResponse));
-      await loadGithubDocuments(githubPath);
+      if (githubStorageOpen) {
+        await loadGithubDocuments(githubPath);
+      }
       return body as GithubDocumentsMutationResponse;
     } catch (error) {
       setGithubMutationError(error instanceof Error ? error.message : 'GitHub storage action failed.');
@@ -752,7 +843,8 @@ function AuthenticatedDashboard() {
     <div className="dashboard-shell">
       {dataError != null && (
         <div className="dashboard-error" role="alert">
-          The local annotation library is unavailable: {String(dataError)}
+          <strong>Local data is unavailable.</strong>{' '}
+          {String(dataError)}
         </div>
       )}
 
@@ -760,6 +852,7 @@ function AuthenticatedDashboard() {
         {selectedDocument ? (
           <PdfDocumentDetail
             document={selectedDocument}
+            highlightColors={highlightColors.data}
             deleting={deletingId === selectedDocument.id}
             editingComment={editingComment}
             editingTitle={editingTitle}
@@ -804,12 +897,21 @@ function AuthenticatedDashboard() {
         ) : (
           <PdfLibrary
             documents={filteredDocuments}
+            groups={groupedDocuments}
             totalAnnotations={totalAnnotations}
             totalDocuments={documents.length}
             searchQuery={searchQuery}
+            sortBy={sortBy}
+            groupBy={groupBy}
+            viewMode={viewMode}
+            collapsedGroups={collapsedGroups}
+            hasNoteOnly={hasNoteOnly}
+            selectedColors={activeColors}
+            nowMs={nowMs}
             loading={!ready || docsQuery.status === 'loading'}
             newUrl={newUrl}
             urlError={urlError}
+            githubStorageOpen={githubStorageOpen}
             githubConfig={githubConfig}
             githubEntries={githubEntries}
             githubError={githubError}
@@ -838,6 +940,14 @@ function AuthenticatedDashboard() {
               if (urlError) setUrlError('');
             }}
             onSearchChange={setSearchQuery}
+            onSortByChange={setSortBy}
+            onGroupByChange={setGroupBy}
+            onViewModeChange={setViewMode}
+            onToggleGroupCollapsed={toggleGroupCollapsed}
+            onToggleHasNoteOnly={() => setHasNoteOnly((value) => !value)}
+            onToggleColorFilter={toggleColorFilter}
+            onClearFilters={clearFilters}
+            onToggleGithubStorage={() => setGithubStorageOpen((open) => !open)}
             onSelectDocument={selectDocument}
             onSettingsToggle={() => setSettingsOpen((open) => !open)}
             onSignOut={() => void signOut()}

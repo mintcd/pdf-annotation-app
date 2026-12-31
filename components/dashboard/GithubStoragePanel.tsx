@@ -47,6 +47,7 @@ export function GithubStoragePanel({
   mutationError,
   moveState,
   renameState,
+  onClose,
   onCreateFolder,
   onCreateFolderNameChange,
   onDeleteEntry,
@@ -76,6 +77,7 @@ export function GithubStoragePanel({
   readonly mutationError: string | null;
   readonly moveState: GithubEntryMoveState | null;
   readonly renameState: GithubEntryRenameState | null;
+  readonly onClose: () => void;
   readonly onCreateFolder: (event: FormEvent<HTMLFormElement>) => void;
   readonly onCreateFolderNameChange: (value: string) => void;
   readonly onDeleteEntry: (entry: GithubDocumentEntry) => void;
@@ -106,9 +108,9 @@ export function GithubStoragePanel({
           <span className="dashboard-github-mark" aria-hidden="true">
             <FaGithub />
           </span>
-          <div>
+          <div className="dashboard-github-title-row">
             <h2 id="dashboard-github-title">GitHub storage</h2>
-            <p>{owner}/{repo} · {branch}</p>
+            <span>{owner}/{repo} · {branch}</span>
           </div>
         </div>
 
@@ -136,44 +138,54 @@ export function GithubStoragePanel({
               onChange={onUpload}
             />
           </label>
+          <IconButton
+            label="Close GitHub storage"
+            title="Close"
+            size="small"
+            onClick={onClose}
+          >
+            <X aria-hidden="true" />
+          </IconButton>
         </div>
       </div>
 
-      <form className="dashboard-github-create-folder" onSubmit={onCreateFolder}>
-        <Folder aria-hidden="true" />
-        <input
-          type="text"
-          value={createFolderName}
-          placeholder="New folder"
-          aria-label="New GitHub folder name"
-          disabled={!canUpload || mutating}
-          onChange={(event) => onCreateFolderNameChange(event.target.value)}
-        />
-        <IconButton
-          label="Create folder"
-          title="Create folder"
-          type="submit"
-          size="small"
-          disabled={!canUpload || mutating || !createFolderName.trim()}
-        >
-          <Plus aria-hidden="true" />
-        </IconButton>
-      </form>
+      <div className="dashboard-github-toolbar">
+        <nav className="dashboard-github-breadcrumbs" aria-label="GitHub folder">
+          {breadcrumbs.map((crumb, index) => (
+            <button
+              key={crumb.path || 'root'}
+              type="button"
+              className={index === breadcrumbs.length - 1 ? 'is-current' : ''}
+              disabled={index === breadcrumbs.length - 1}
+              onClick={() => onPathChange(crumb.path)}
+            >
+              {index === 0 ? <Folder aria-hidden="true" /> : null}
+              <span>{crumb.label}</span>
+            </button>
+          ))}
+        </nav>
 
-      <nav className="dashboard-github-breadcrumbs" aria-label="GitHub folder">
-        {breadcrumbs.map((crumb, index) => (
-          <button
-            key={crumb.path || 'root'}
-            type="button"
-            className={index === breadcrumbs.length - 1 ? 'is-current' : ''}
-            disabled={index === breadcrumbs.length - 1}
-            onClick={() => onPathChange(crumb.path)}
+        <form className="dashboard-github-create-folder" onSubmit={onCreateFolder}>
+          <Folder aria-hidden="true" />
+          <input
+            type="text"
+            value={createFolderName}
+            placeholder="New folder..."
+            aria-label="New GitHub folder name"
+            disabled={!canUpload || mutating}
+            onChange={(event) => onCreateFolderNameChange(event.target.value)}
+          />
+          <IconButton
+            label="Create folder"
+            title="Create folder"
+            type="submit"
+            size="small"
+            disabled={!canUpload || mutating || !createFolderName.trim()}
           >
-            {index === 0 ? <Folder aria-hidden="true" /> : null}
-            <span>{crumb.label}</span>
-          </button>
-        ))}
-      </nav>
+            <Plus aria-hidden="true" />
+          </IconButton>
+        </form>
+      </div>
 
       {(error || uploadError || mutationError || uploadMessage || !canUpload) && (
         <div className="dashboard-github-statuses">

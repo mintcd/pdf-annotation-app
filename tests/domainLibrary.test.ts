@@ -7,9 +7,17 @@ import {
 import {
   buildDocumentDeletePlan,
   composeDocumentSummaries,
+  documentDistinctColors,
+  documentHasNote,
   filterDocumentSummaries,
+  filterDocumentSummariesWithOptions,
+  formatCompactUpdatedAt,
+  groupDocumentSummaries,
   groupDocumentsBySource,
+  highlightTint,
   planGithubDocumentRelink,
+  sortAnnotationsForModal,
+  sortDocumentSummaries,
   syncPresentation,
   toAbsoluteHttpUrl,
 } from '../core/domain/library.ts';
@@ -170,4 +178,120 @@ test('library composition, search, grouping, delete plan, and GitHub relink plan
   assert.equal(syncPresentation({ state: 'idle', ready: true, pendingCount: 0, isOnline: true, hasError: false }).label, 'synced');
   assert.deepEqual(parseLatexToken('$x^2$'), { displayMode: false, source: 'x^2' });
   assert.deepEqual(parseLatexToken('$$x^2$$'), { displayMode: true, source: 'x^2' });
+});
+
+test('library sorting, date/flat grouping, color/note filters, relative times, and modal sorting work purely', () => {
+  const nowMs = Date.parse('2026-10-20T12:00:00Z');
+  const docs: PdfDocumentRecord[] = [
+    {
+      id: 'd-zeta',
+      sourceKey: 'd-zeta',
+      sourceType: 'remote',
+      sourceUrl: 'https://arxiv.org/pdf/2601.0001.pdf',
+      fileName: 'zeta.pdf',
+      title: 'Zeta Paper',
+      createdAt: '2026-10-20T10:00:00Z',
+      updatedAt: '2026-10-20T11:30:00Z',
+    },
+    {
+      id: 'd-alpha',
+      sourceKey: 'd-alpha',
+      sourceType: 'remote',
+      sourceUrl: 'https://example.org/docs/alpha.pdf',
+      fileName: 'alpha.pdf',
+      title: 'Alpha Notes',
+      createdAt: '2026-09-01T00:00:00Z',
+      updatedAt: '2026-10-18T08:00:00Z',
+    },
+  ];
+  const anns: PdfAnnotationRecord[] = [
+    {
+      id: 'a1',
+      documentId: 'd-alpha',
+      pageIndex: 1,
+      text: 'One',
+      color: '#90ee90',
+      comment: 'Has note',
+      position: '{}',
+      createdAt: '2026-10-18T08:00:00Z',
+      updatedAt: '2026-10-18T09:00:00Z',
+    },
+    {
+      id: 'a2',
+      documentId: 'd-alpha',
+      pageIndex: 0,
+      text: 'Two',
+      color: '#90ee90',
+      comment: null,
+      position: '{}',
+      createdAt: '2026-10-18T07:00:00Z',
+      updatedAt: '2026-10-18T10:00:00Z',
+    },
+    {
+      id: 'a3',
+      documentId: 'd-alpha',
+      pageIndex: 2,
+      text: 'Three',
+      color: '#ff6b6b',
+      comment: null,
+      position: '{}',
+      createdAt: '2026-10-18T09:00:00Z',
+      updatedAt: '2026-10-18T09:00:00Z',
+    },
+  ];
+
+  const summaries = composeDocumentSummaries(docs, anns);
+  const alpha = summaries.find((doc) => doc.id === 'd-alpha')!;
+  const zeta = summaries.find((doc) => doc.id === 'd-zeta')!;
+
+  assert.equal(documentHasNote(alpha), true);
+  assert.equal(documentHasNote(zeta), false);
+  assert.deepEqual(documentDistinctColors(alpha.annotations), ['#90ee90', '#ff6b6b']);
+  assert.equal(highlightTint('#87ceeb', 0.2), 'rgba(135, 206, 235, 0.2)');
+
+  assert.deepEqual(
+    filterDocumentSummariesWithOptions(summaries, { hasNoteOnly: true }).map((d) => d.id),
+    ['d-alpha'],
+  );
+  assert.deepEqual(
+    filterDocumentSummariesWithOptions(summaries, { colors: ['#FF6B6B'] }).map((d) => d.id),
+    ['d-alpha'],
+  );
+  assert.deepEqual(
+    sortDocumentSummaries(summaries, 'title').map((d) => d.id),
+    ['d-alpha', 'd-zeta'],
+  );
+  assert.deepEqual(
+    sortDocumentSummaries(summaries, 'mostHighlights').map((d) => d.id),
+    ['d-alpha', 'd-zeta'],
+  );
+  assert.deepEqual(
+    sortDocumentSummaries(summaries, 'recentlyAdded').map((d) => d.id),
+    ['d-zeta', 'd-alpha'],
+  );
+
+  const byDate = groupDocumentSummaries(summaries, 'date', 'latestUpdate', nowMs);
+  assert.deepEqual(byDate.map((g) => g.label), ['Today', 'Last 7 days']);
+  const flat = groupDocumentSummaries(summaries, 'none', 'title', nowMs);
+  assert.equal(flat.length, 1);
+  assert.equal(flat[0].kind, 'all');
+  assert.equal(flat[0].annotationCount, 3);
+
+  assert.equal(formatCompactUpdatedAt('2026-10-20T11:59:30Z', nowMs), 'Just now');
+  assert.equal(formatCompactUpdatedAt('2026-10-20T11:30:00Z', nowMs), '30m ago');
+  assert.equal(formatCompactUpdatedAt('2026-10-20T09:00:00Z', nowMs), '3h ago');
+  assert.equal(formatCompactUpdatedAt('2026-10-18T10:00:00Z', nowMs), '2d ago');
+
+  assert.deepEqual(
+    sortAnnotationsForModal(anns, 'page-order').map((a) => a.id),
+    ['a2', 'a1', 'a3'],
+  );
+  assert.deepEqual(
+    sortAnnotationsForModal(anns, 'created-desc').map((a) => a.id),
+    ['a3', 'a1', 'a2'],
+  );
+  assert.deepEqual(
+    sortAnnotationsForModal(anns, 'modified-desc').map((a) => a.id),
+    ['a2', 'a1', 'a3'],
+  );
 });

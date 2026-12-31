@@ -1,3 +1,5 @@
+'use client';
+
 import { Highlighter } from 'lucide-react';
 import { type CSSProperties, useState } from 'react';
 import type { PdfSelectionGeometry } from '../core/pdf/geometry.ts';
@@ -85,7 +87,15 @@ export default function SelectionPanel({
         variant="primary"
         size="small"
         loading={isCreating}
-        leadingIcon={<Highlighter aria-hidden="true" />}
+        leadingIcon={(
+          <span
+            className="selection-highlight-icon"
+            style={{ '--active-highlight-color': color } as CSSProperties}
+            aria-hidden="true"
+          >
+            <Highlighter size={14} />
+          </span>
+        )}
         onPointerDown={(event) => event.preventDefault()}
         onClick={() => void createHighlight()}
       >

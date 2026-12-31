@@ -1,6 +1,5 @@
 'use client';
 
-import { Minimize2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDatabase, useLiveQuery, useSyncStatus } from '../lib/sync.ts';
 import { FALLBACK_HIGHLIGHT_COLOR } from '../core/domain/highlightColors.ts';
@@ -43,17 +42,24 @@ import {
 } from '../shell/sync/syncWrites.ts';
 import { useHighlightColors } from '../shell/sync/useHighlightColors.ts';
 import { useOnlineStatus } from '../shell/sync/useOnlineStatus.ts';
-import AnnotationSidebar from './AnnotationSidebar.tsx';
-import DocumentOutlineSidebar from './DocumentOutlineSidebar.tsx';
+import PdfAnnotatorToolbar, { type PdfOverlayPanel } from './PdfAnnotatorToolbar.tsx';
 import SelectionPanel from './SelectionPanel.tsx';
-import ViewerToolbar from './ViewerToolbar.tsx';
 
 type PDFViewerProps = {
-  readonly chromeVisible?: boolean;
   readonly source: PdfSource;
+  readonly documentTitle?: string;
   readonly initialAnnotationId?: string;
-  readonly onChromeToggle?: () => void;
+  readonly isFullscreen?: boolean;
+  readonly onToggleFullscreen?: () => void;
+  readonly onBackToDashboard?: () => void;
 };
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
 
 export default function PDFViewer(props: PDFViewerProps) {
   const auth = useAuthSession();
@@ -61,10 +67,12 @@ export default function PDFViewer(props: PDFViewerProps) {
 }
 
 function PdfWorkspace({
-  chromeVisible = true,
   source,
+  documentTitle: documentTitleProp,
   initialAnnotationId,
-  onChromeToggle,
+  isFullscreen = false,
+  onToggleFullscreen,
+  onBackToDashboard,
 }: PDFViewerProps) {
   const db = useDatabase();
   const { ready, status, sync } = useSyncStatus();
@@ -81,8 +89,8 @@ function PdfWorkspace({
   const [selection, setSelection] = useState<PdfTextSelection | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(() => initialAnnotationId ?? null);
   const [highlightColor, setHighlightColor] = useState(FALLBACK_HIGHLIGHT_COLOR);
-  const [panel, setPanel] = useState<'outline' | 'annotations' | null>(() =>
-    initialAnnotationId ? 'annotations' : null,
+  const [panel, setPanel] = useState<PdfOverlayPanel>(() =>
+    initialAnnotationId ? 'annotations' : 'closed',
   );
   const [outline, setOutline] = useState<PdfOutlineNode[]>([]);
   const [outlineLoading, setOutlineLoading] = useState(true);
@@ -224,14 +232,14 @@ function PdfWorkspace({
     isOnline,
   });
 
-  const syncHistoryFlags = (next: UndoRedoState) => {
+  const syncHistoryFlags = useCallback((next: UndoRedoState) => {
     undoRedoRef.current = next;
     if (mounted.current) {
       setHistoryState({ canUndo: next.past.length > 0, canRedo: next.future.length > 0 });
     }
-  };
+  }, []);
 
-  const enqueueWrite = (operation: () => Promise<void>) => {
+  const enqueueWrite = useCallback((operation: () => Promise<void>) => {
     const pending = writeQueue.current.then(async () => {
       if (mounted.current) {
         setWriting(true);
@@ -250,7 +258,7 @@ function PdfWorkspace({
     });
     writeQueue.current = pending.catch(() => undefined);
     return pending;
-  };
+  }, []);
 
   const createHighlight = (input: {
     color: string;
@@ -290,7 +298,7 @@ function PdfWorkspace({
       triggerSync();
     }).catch(() => undefined);
 
-  const navigateHistory = (redo: boolean) => {
+  const navigateHistory = useCallback((redo: boolean) => {
     void enqueueWrite(async () => {
       if (!documentRow) return;
       const origin = redo ? undoRedoRef.current.future : undoRedoRef.current.past;
@@ -323,7 +331,25 @@ function PdfWorkspace({
       syncHistoryFlags(plan.nextState);
       triggerSync();
     }).catch(() => undefined);
-  };
+  }, [db, documentRow, enqueueWrite, syncHistoryFlags, triggerSync]);
+
+  // Support Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z when not typing in an input or note editor.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (isEditableEventTarget(event.target)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z' && !event.shiftKey && !writing && historyState.canUndo) {
+        event.preventDefault();
+        navigateHistory(false);
+      } else if (((key === 'z' && event.shiftKey) || key === 'y') && !writing && historyState.canRedo) {
+        event.preventDefault();
+        navigateHistory(true);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [historyState.canRedo, historyState.canUndo, navigateHistory, writing]);
 
   const goToPage = (page: number) => {
     if (!controller) return;
@@ -360,117 +386,100 @@ function PdfWorkspace({
     }
   };
 
-  const togglePanel = (mode: 'outline' | 'annotations') =>
-    setPanel((current) => (current === mode ? null : mode));
-
   const { canJumpBack, canJumpForward } = canStepPageHistory(pageHistory);
+  const resolvedTitle = documentTitleProp ?? documentRow?.title ?? source.name;
+  const documentDetail = useMemo(() => {
+    if (source.kind !== 'remote') return source.name;
+    try {
+      const parsed = new URL(source.originalUrl);
+      const hostname = parsed.hostname.replace(/^www\./, '');
+      return `${hostname}${parsed.pathname === '/' ? '' : parsed.pathname}`;
+    } catch {
+      return source.originalUrl;
+    }
+  }, [source]);
 
   return (
     <section className="viewer-shell">
-      <div className={`viewer-workspace${panel ? ' has-sidebar' : ''}`}>
-        <div className="viewer-main">
-          <ViewerToolbar
-            currentPage={view.currentPage}
-            totalPages={view.totalPages}
-            zoom={view.zoom}
-            annotationCount={annotationRows.length}
-            annotationsOpen={panel === 'annotations'}
-            outlineOpen={panel === 'outline'}
-            canJumpBack={canJumpBack}
-            canJumpForward={canJumpForward}
-            onJumpBack={() => navigateJumpHistory(-1)}
-            onJumpForward={() => navigateJumpHistory(1)}
-            onPageChange={goToPage}
-            onZoomIn={() => controller?.zoomIn()}
-            onZoomOut={() => controller?.zoomOut()}
-            onFitWidth={() => controller?.fitWidth()}
-            onUndo={() => navigateHistory(false)}
-            onRedo={() => navigateHistory(true)}
-            canUndo={!writing && historyState.canUndo}
-            canRedo={!writing && historyState.canRedo}
-            onDownload={download}
-            downloading={downloading || loading || !controller || !documentRow || !ready}
-            onChromeToggle={onChromeToggle}
-            onAnnotationsToggle={() => togglePanel('annotations')}
-            onOutlineToggle={() => togglePanel('outline')}
-            persistenceStatus={persistenceStatus}
-          />
-          {(loadError || documentError || mutationError) && (
-            <div className="viewer-inline-error" role="alert">
-              {loadError || documentError || mutationError}
-            </div>
-          )}
-          <div className="pdf-viewport-frame">
-            <div
-              ref={viewportRef}
-              className="pdfjs-viewport"
-              tabIndex={0}
-              aria-label="PDF document"
-              aria-busy={loading}
-            >
-              <div ref={pagesRef} className="pdfViewer" />
-            </div>
-            {loading && <div className="pdfjs-loading" role="status">Opening PDF...</div>}
-            <SelectionPanel
-              color={activeHighlightColor}
-              selection={selection}
-              highlightColors={colors.data}
-              onCreateHighlight={createHighlight}
-              onColorChange={setHighlightColor}
-              onSelectionClear={() => controller?.clearSelection()}
-            />
-          </div>
-          {!chromeVisible && onChromeToggle && (
-            <button
-              className="viewer-fullscreen-exit"
-              type="button"
-              aria-label="Exit fullscreen"
-              title="Exit fullscreen"
-              onClick={onChromeToggle}
-            >
-              <Minimize2 size={20} aria-hidden="true" />
-            </button>
-          )}
+      <div className="pdf-viewport-frame">
+        <div
+          ref={viewportRef}
+          className="pdfjs-viewport"
+          tabIndex={0}
+          aria-label="PDF document"
+          aria-busy={loading}
+        >
+          <div ref={pagesRef} className="pdfViewer" />
         </div>
-        {panel && (
-          <button
-            className="annotation-backdrop"
-            type="button"
-            aria-label="Close side panel"
-            onClick={() => setPanel(null)}
-          />
+
+        {loading && <div className="pdfjs-loading" role="status">Opening PDF...</div>}
+
+        {(loadError || documentError || mutationError) && (
+          <div className="viewer-inline-error" role="alert">
+            {loadError || documentError || mutationError}
+          </div>
         )}
-        {panel === 'annotations' && (
-          <AnnotationSidebar
-            annotations={annotationRows}
-            highlightColors={colors.data}
-            onClose={() => setPanel(null)}
-            onColorChange={(row, color) => editAnnotation(row, { color })}
-            onCommentChange={(row, comment) => editAnnotation(row, { comment: comment.trim() || null })}
-            onDelete={handleDeleteAnnotation}
-            onSelect={(row) => {
-              setSelectedId(row.id);
-              goToPage(row.pageIndex + 1);
-            }}
-            selectedId={selectedId}
-          />
-        )}
-        {panel === 'outline' && (
-          <DocumentOutlineSidebar
-            outline={outline}
-            loading={outlineLoading}
-            error={outlineError}
-            currentPage={view.currentPage}
-            totalPages={view.totalPages}
-            onClose={() => setPanel(null)}
-            onPageJump={goToPage}
-            onOutlineChange={(items) => {
-              setOutline(items);
-              setOutlineEdited(true);
-            }}
-          />
-        )}
+
+        <SelectionPanel
+          color={activeHighlightColor}
+          selection={selection}
+          highlightColors={colors.data}
+          onCreateHighlight={createHighlight}
+          onColorChange={setHighlightColor}
+          onSelectionClear={() => controller?.clearSelection()}
+        />
       </div>
+
+      <PdfAnnotatorToolbar
+        panel={panel}
+        onPanelChange={setPanel}
+        documentTitle={resolvedTitle}
+        documentDetail={documentDetail}
+        originalUrl={source.kind === 'remote' ? source.originalUrl : undefined}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={onToggleFullscreen}
+        onBackToDashboard={onBackToDashboard}
+        currentPage={view.currentPage}
+        totalPages={view.totalPages}
+        zoom={view.zoom}
+        canJumpBack={canJumpBack}
+        canJumpForward={canJumpForward}
+        onJumpBack={() => navigateJumpHistory(-1)}
+        onJumpForward={() => navigateJumpHistory(1)}
+        onPageChange={goToPage}
+        onZoomIn={() => controller?.zoomIn()}
+        onZoomOut={() => controller?.zoomOut()}
+        onFitWidth={() => controller?.fitWidth()}
+        canUndo={!writing && historyState.canUndo}
+        canRedo={!writing && historyState.canRedo}
+        onUndo={() => navigateHistory(false)}
+        onRedo={() => navigateHistory(true)}
+        onDownload={download}
+        downloading={downloading || loading || !controller || !documentRow || !ready}
+        persistenceStatus={persistenceStatus}
+        annotations={annotationRows}
+        highlightColors={colors.data}
+        selectedAnnotationId={selectedId}
+        onSelectAnnotation={(row) => {
+          setSelectedId(row.id);
+          goToPage(row.pageIndex + 1);
+        }}
+        onLocateAnnotation={(row) => {
+          setSelectedId(row.id);
+          setPanel('closed');
+          goToPage(row.pageIndex + 1);
+        }}
+        onAnnotationColorChange={(row, color) => editAnnotation(row, { color })}
+        onAnnotationCommentChange={(row, comment) => editAnnotation(row, { comment: comment.trim() || null })}
+        onDeleteAnnotation={handleDeleteAnnotation}
+        outline={outline}
+        outlineLoading={outlineLoading}
+        outlineError={outlineError}
+        onOutlineChange={(items) => {
+          setOutline(items);
+          setOutlineEdited(true);
+        }}
+      />
     </section>
   );
 }

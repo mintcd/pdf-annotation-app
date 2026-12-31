@@ -2,9 +2,7 @@
 
 import { Check, Edit2, LogOut, Plus, Trash2, User, X } from 'lucide-react';
 import { type CSSProperties, type FormEvent, useEffect, useState } from 'react';
-import { Badge, type BadgeTone } from '../design-system/badge.ts';
-import { Button } from '../design-system/button.ts';
-import { IconButton } from '../design-system/icon-button.ts';
+import type { BadgeTone } from '../design-system/badge.ts';
 import {
   FALLBACK_HIGHLIGHT_COLOR,
   SETTINGS_COLOR_GRID,
@@ -17,7 +15,6 @@ export function DashboardSettingsWindow({
   accountLabel,
   signOutError,
   signingOut,
-  syncInfo,
   highlightColors,
   highlightColorsLoading,
   highlightColorError,
@@ -132,15 +129,15 @@ export function DashboardSettingsWindow({
             <h2 id="dashboard-settings-title" className="dashboard-settings-window-title">Settings</h2>
             <p className="dashboard-settings-window-subtitle">Dashboard</p>
           </div>
-          <IconButton
-            className="dashboard-settings-close"
-            label="Close settings"
-            size="small"
-            title="Close"
+          <button
+            type="button"
+            className="dashboard-icon-button dashboard-settings-close"
             onClick={onClose}
+            aria-label="Close settings"
+            title="Close"
           >
             <X aria-hidden="true" />
-          </IconButton>
+          </button>
         </header>
 
         <section className="dashboard-settings-account" aria-label="Account">
@@ -151,19 +148,15 @@ export function DashboardSettingsWindow({
               <span className="dashboard-settings-value">{accountLabel}</span>
             </span>
           </div>
-          <div className="dashboard-settings-sync">
-            <Badge tone={syncInfo.tone} size="small" dot>Sync · {syncInfo.label}</Badge>
-          </div>
-          <Button
-            variant="secondary"
-            size="small"
-            fullWidth
-            loading={signingOut}
-            leadingIcon={<LogOut aria-hidden="true" />}
+          <button
+            type="button"
+            className="dashboard-sign-out dashboard-settings-logout"
             onClick={onSignOut}
+            disabled={signingOut}
           >
-            Logout
-          </Button>
+            <LogOut aria-hidden="true" />
+            <span>{signingOut ? 'Logging out' : 'Logout'}</span>
+          </button>
           {signOutError && (
             <p className="dashboard-sign-out-error dashboard-settings-error" role="alert">
               {signOutError}
@@ -187,33 +180,33 @@ export function DashboardSettingsWindow({
                 <div key={color.color} className="dashboard-settings-color-row">
                   <span
                     className="dashboard-settings-color-swatch"
-                    style={{ '--highlight-color': color.color } as CSSProperties}
+                    style={{ backgroundColor: color.color }}
                     aria-hidden="true"
                   />
                   <span className="dashboard-settings-color-copy">
                     <span className="dashboard-settings-color-name">{color.semantics}</span>
                     <span className="dashboard-settings-color-hex">{color.color}</span>
                   </span>
-                  <IconButton
-                    className="dashboard-settings-row-action"
-                    label={`Edit ${color.semantics}`}
-                    title="Edit"
-                    size="small"
-                    disabled={busyColor !== null}
+                  <button
+                    type="button"
+                    className="dashboard-icon-button dashboard-settings-row-action"
                     onClick={() => editColor(color)}
+                    disabled={busyColor !== null}
+                    aria-label={`Edit ${color.semantics}`}
+                    title="Edit"
                   >
                     <Edit2 aria-hidden="true" />
-                  </IconButton>
-                  <IconButton
-                    className="dashboard-settings-row-action"
-                    label={`Delete ${color.semantics}`}
-                    title={highlightColors.length <= 1 ? 'Keep at least one color' : 'Delete'}
-                    size="small"
-                    disabled={deleteDisabled}
+                  </button>
+                  <button
+                    type="button"
+                    className="dashboard-icon-button dashboard-settings-row-action"
                     onClick={() => void deleteColor(color.color)}
+                    disabled={deleteDisabled}
+                    aria-label={`Delete ${color.semantics}`}
+                    title={highlightColors.length <= 1 ? 'Keep at least one color' : 'Delete'}
                   >
                     <Trash2 aria-hidden="true" />
-                  </IconButton>
+                  </button>
                 </div>
               ))
             )}
@@ -283,24 +276,24 @@ export function DashboardSettingsWindow({
 
             <div className="dashboard-settings-actions">
               {isEditing && (
-                <Button
-                  variant="secondary"
-                  size="small"
-                  disabled={busyColor !== null}
-                  leadingIcon={<X aria-hidden="true" />}
+                <button
+                  type="button"
+                  className="dashboard-button dashboard-button-secondary"
                   onClick={resetDraft}
+                  disabled={busyColor !== null}
                 >
+                  <X aria-hidden="true" />
                   Cancel
-                </Button>
+                </button>
               )}
-              <Button
+              <button
                 type="submit"
-                size="small"
-                loading={busyColor !== null}
-                leadingIcon={isEditing ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
+                className="dashboard-button dashboard-button-primary"
+                disabled={busyColor !== null}
               >
-                {isEditing ? 'Save color' : 'Add color'}
-              </Button>
+                {isEditing ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
+                {busyColor !== null ? 'Saving' : isEditing ? 'Save color' : 'Add color'}
+              </button>
             </div>
           </form>
         </section>
