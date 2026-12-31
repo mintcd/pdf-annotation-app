@@ -2758,6 +2758,15 @@ button:disabled {
   background: #eef2f7;
 }
 
+.pdfjs-viewport.is-safari-touch {
+  overscroll-behavior: auto;
+}
+
+.pdfjs-viewport.is-axis-locked-y {
+  overflow-x: hidden;
+  touch-action: pan-y;
+}
+
 .pdfjs-viewport:focus {
   outline: none;
 }
@@ -2770,6 +2779,44 @@ button:disabled {
 
 .pdfjs-viewport .page {
   box-sizing: content-box;
+  contain: layout style paint;
+  background-color: #fff;
+}
+
+/* Replace PDF.js's Safari-unreliable display-transition GIF with an instant
+   lightweight CSS loading indicator whenever a page is queued or rendering. */
+.pdfjs-viewport .page.loadingIcon::after,
+.pdfjs-viewport .page.loading::after {
+  display: none !important;
+}
+
+.pdfjs-viewport .page[data-render-state="loading"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 4;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border: 2.5px solid rgba(37, 99, 235, 0.18);
+  border-top-color: var(--ds-color-primary, #2563eb);
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: pdfPageSpinner 0.75s linear infinite;
+}
+
+@keyframes pdfPageSpinner {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdfjs-viewport .page[data-render-state="loading"]::before {
+    animation: none;
+    border-color: rgba(37, 99, 235, 0.45);
+  }
 }
 
 .pdfjs-loading {

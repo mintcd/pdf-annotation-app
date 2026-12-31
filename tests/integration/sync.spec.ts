@@ -2,12 +2,19 @@ import { expect, test, type Page } from '@playwright/test';
 import { SYNC_CONTENT_TYPE } from '@mintcd/sync-engine/server';
 import { encodePayload } from '@mintcd/sync-engine/storage';
 
-async function addColor(page: Page, color: string, semantics: string) {
+async function openSettings(page: Page) {
   await page.getByRole('button', { name: 'Open settings', exact: true }).click();
-  await page.getByPlaceholder('#87ceeb').fill(color);
-  await page.getByPlaceholder('Reference', { exact: true }).fill(semantics);
-  await page.getByRole('button', { name: 'Add color', exact: true }).click();
-  await expect(page.getByText(semantics, { exact: true })).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function addColor(page: Page, color: string, semantics: string) {
+  const settings = await openSettings(page);
+  await settings.getByPlaceholder('#87ceeb').fill(color);
+  await settings.getByPlaceholder('Reference', { exact: true }).fill(semantics);
+  await settings.getByRole('button', { name: 'Add color', exact: true }).click();
+  await expect(settings.getByText(semantics, { exact: true })).toBeVisible();
 }
 
 async function logout(page: Page) {
@@ -35,11 +42,12 @@ test('real app v3 sync: D1 persistence, fresh-browser snapshot bootstrap, cross-
   await addColor(page, '#123456', `D1-${suffix}`);
   await expect(page.getByTitle('Sync status: synced', { exact: true })).toBeVisible();
 
-  // Reloading same browser retains synced color
+  // Reloading same browser retains synced color in both quick filters and settings
   await page.reload();
   await expect(page.getByTitle('Sync status: synced', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
-  await expect(page.getByText(`D1-${suffix}`, { exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Quick filters' }).getByRole('button', { name: `D1-${suffix}` })).toBeVisible();
+  const settingsA = await openSettings(page);
+  await expect(settingsA.getByText(`D1-${suffix}`, { exact: true })).toBeVisible();
 
   // Second completely fresh browser profile bootstraps from D1 authority via v3 snapshot
   const secondContext = await browser.newContext();
@@ -51,8 +59,8 @@ test('real app v3 sync: D1 persistence, fresh-browser snapshot bootstrap, cross-
     const page2 = await secondContext.newPage();
     await page2.goto('/');
     await expect(page2.getByTitle('Sync status: synced', { exact: true })).toBeVisible();
-    await page2.getByRole('button', { name: 'Open settings', exact: true }).click();
-    await expect(page2.getByText(`D1-${suffix}`, { exact: true })).toBeVisible();
+    const settings2 = await openSettings(page2);
+    await expect(settings2.getByText(`D1-${suffix}`, { exact: true })).toBeVisible();
   } finally {
     await secondContext.close();
   }
@@ -94,6 +102,7 @@ test('real app v3 sync: D1 persistence, fresh-browser snapshot bootstrap, cross-
   expect(signupB.status()).toBe(201);
   await page.reload();
   await expect(page.getByTitle('Sync status: synced', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  const settingsB = await openSettings(page);
+  await expect(settingsB.getByText(`D1-${suffix}`, { exact: true })).toHaveCount(0);
   await expect(page.getByText(`D1-${suffix}`, { exact: true })).toHaveCount(0);
 });

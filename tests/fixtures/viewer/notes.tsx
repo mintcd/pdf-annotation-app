@@ -32,7 +32,9 @@ function NotesHarness() {
   }, []);
   return (
     <>
-      <button type="button">Outside editor</button>
+      <button type="button" style={{ position: 'fixed', top: 8, left: 8, zIndex: 10001 }}>
+        Outside editor
+      </button>
       <AnnotationSidebar
         annotations={[annotation]}
         highlightColors={[]}
