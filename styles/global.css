@@ -2791,6 +2791,28 @@ button:disabled {
   background-color: #fff;
 }
 
+/* Blend textLayer highlights directly onto the rendered PDF canvas while keeping
+   textLayer glyphs strictly transparent so custom Find never distorts PDF fonts. */
+.pdfjs-viewport .textLayer {
+  mix-blend-mode: multiply;
+}
+
+.pdfjs-viewport .textLayer .highlight {
+  --highlight-bg-color: rgba(253, 224, 71, 0.56);
+  --highlight-selected-bg-color: rgba(251, 146, 60, 0.72);
+  color: transparent !important;
+  text-shadow: none !important;
+  margin: 0;
+  padding: 0;
+  border-radius: 3px;
+}
+
+.pdfjs-viewport .textLayer .highlight.selected {
+  box-shadow: 0 0 0 1.5px rgba(234, 88, 12, 0.85);
+  scroll-margin-top: 88px;
+  scroll-margin-bottom: 88px;
+}
+
 /* Replace PDF.js's Safari-unreliable display-transition GIF with an instant
    lightweight CSS loading indicator whenever a page is queued or rendering. */
 .pdfjs-viewport .page.loadingIcon::after,

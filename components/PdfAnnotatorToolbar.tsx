@@ -13,6 +13,7 @@ import {
   Minimize2,
   Redo2,
   Scan,
+  Search,
   Undo2,
   X,
   ZoomIn,
@@ -36,6 +37,7 @@ export type PdfOverlayPanel = 'closed' | 'toolbar' | 'annotations' | 'outline';
 type PdfAnnotatorToolbarProps = {
   readonly panel: PdfOverlayPanel;
   readonly onPanelChange: (panel: PdfOverlayPanel) => void;
+  readonly onOpenFind?: () => void;
   readonly documentTitle: string;
   readonly documentDetail: string;
   readonly originalUrl?: string;
@@ -77,6 +79,7 @@ type PdfAnnotatorToolbarProps = {
 export function PdfAnnotatorToolbar({
   panel,
   onPanelChange,
+  onOpenFind,
   documentTitle,
   documentDetail,
   originalUrl,
@@ -361,6 +364,22 @@ export function PdfAnnotatorToolbar({
                   <ChevronRight size={14} aria-hidden="true" />
                 </span>
               </button>
+
+              {onOpenFind && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={styles.menuItem}
+                  aria-label="Find in document"
+                  disabled={totalPages < 1}
+                  onClick={() => onOpenFind()}
+                >
+                  <span className={styles.menuItemIcon} aria-hidden="true">
+                    <Search size={15} />
+                  </span>
+                  <span className={styles.menuItemLabel}>Find in document</span>
+                </button>
+              )}
 
               <div className={styles.menuDivider} role="separator" />
 

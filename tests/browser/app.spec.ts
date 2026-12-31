@@ -288,3 +288,67 @@ test('desktop left and right arrow keys step to previous and next page unless an
   await openToolbarMenu(page);
   await expect(page.getByRole('textbox', { name: 'Page number' })).toHaveValue('1');
 });
+
+test('custom Find in page searches across all pages without altering PDF text styling', async ({ page }) => {
+  await openApp(page);
+
+  // Ctrl+F opens the custom search bar instead of native find.
+  await page.keyboard.press('Control+f');
+  const searchBar = page.getByRole('search', { name: 'Find in PDF' });
+  await expect(searchBar).toBeVisible();
+  const input = searchBar.getByRole('searchbox', { name: 'Find in PDF' });
+  await expect(input).toBeFocused();
+
+  // Search for "page" which appears 4 times across pages 1, 2 (rotated), and 3.
+  await input.fill('page');
+  await expect(searchBar.getByRole('status')).toHaveText('1 / 4');
+
+  // Verify the highlight keeps textLayer text strictly transparent and blends via multiply
+  // so PDF canvas fonts are never replaced or obscured like native Ctrl+F.
+  const firstHighlight = page.locator('.page[data-page-number="1"] .textLayer .highlight.selected').first();
+  await expect(firstHighlight).toBeVisible();
+  const styleCheck = await firstHighlight.evaluate((el) => {
+    const highlightStyle = getComputedStyle(el);
+    const layer = el.closest('.textLayer');
+    const layerStyle = layer ? getComputedStyle(layer) : null;
+    return {
+      color: highlightStyle.color,
+      backgroundColor: highlightStyle.backgroundColor,
+      mixBlendMode: layerStyle?.mixBlendMode ?? '',
+    };
+  });
+  expect(styleCheck.color).toBe('rgba(0, 0, 0, 0)');
+  expect(styleCheck.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(styleCheck.mixBlendMode).toBe('multiply');
+
+  // Step forward and backward through matches.
+  await searchBar.getByRole('button', { name: 'Next match' }).click();
+  await expect(searchBar.getByRole('status')).toHaveText('2 / 4');
+  await searchBar.getByRole('button', { name: 'Previous match' }).click();
+  await expect(searchBar.getByRole('status')).toHaveText('1 / 4');
+
+  // Match case distinguishes "final" (page 1) and "Final" (page 3) from "FINAL".
+  await input.fill('Final');
+  await expect(searchBar.getByRole('status')).toHaveText('1 / 2');
+  await searchBar.getByRole('button', { name: 'Match case' }).click();
+  await expect(searchBar.getByRole('status')).toHaveText('1 / 1');
+  await input.fill('FINAL');
+  await expect(searchBar.getByRole('status')).toHaveText('No matches');
+  await searchBar.getByRole('button', { name: 'Match case' }).click();
+  // Viewer is already on page 3 from the case-sensitive "Final" match, so case-insensitive
+  // matching lands on the current page's match (2 / 2) and wraps to 1 / 2 on Next.
+  await expect(searchBar.getByRole('status')).toHaveText('2 / 2');
+  await searchBar.getByRole('button', { name: 'Next match' }).click();
+  await expect(searchBar.getByRole('status')).toHaveText('1 / 2');
+
+  // Escape closes Find and removes all highlight spans from the textLayer.
+  await page.keyboard.press('Escape');
+  await expect(searchBar).toBeHidden();
+  await expect(page.locator('.textLayer .highlight')).toHaveCount(0);
+
+  // Opening from the floating toolbar menu also works (for mobile / pointer access).
+  await openToolbarMenu(page);
+  await page.getByRole('menuitem', { name: 'Find in document' }).click();
+  await expect(searchBar).toBeVisible();
+  await expect(input).toBeFocused();
+});

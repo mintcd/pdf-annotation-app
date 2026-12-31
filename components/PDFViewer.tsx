@@ -8,6 +8,12 @@ import {
   type PdfAnnotationRecord,
   type PdfDocumentRecord,
 } from '../core/domain/records.ts';
+import {
+  INITIAL_PDF_FIND_SNAPSHOT,
+  extractInitialFindQuery,
+  resolveFindShortcut,
+  type PdfFindSnapshot,
+} from '../core/pdf/find.ts';
 import type { PdfOutlineNode, PdfSelectionGeometry } from '../core/pdf/geometry.ts';
 import { resolvePageArrowNavigation } from '../core/pdf/keyboardNavigation.ts';
 import type { PdfSource } from '../core/pdf/source.ts';
@@ -52,6 +58,7 @@ import { useOnlineStatus } from '../shell/sync/useOnlineStatus.ts';
 import AcademicPaperDialog from './AcademicPaperDialog.tsx';
 import MobileScrollScrubber from './MobileScrollScrubber.tsx';
 import PdfAnnotatorToolbar, { type PdfOverlayPanel } from './PdfAnnotatorToolbar.tsx';
+import PdfFindBar from './PdfFindBar.tsx';
 import SelectionPanel from './SelectionPanel.tsx';
 
 type PDFViewerProps = {
@@ -117,6 +124,12 @@ function PdfWorkspace({
   const [writing, setWriting] = useState(false);
   const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
   const [pageHistory, setPageHistory] = useState<PageHistory>(INITIAL_PAGE_HISTORY);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findFocusNonce, setFindFocusNonce] = useState(0);
+  const [findQuery, setFindQuery] = useState('');
+  const [findCaseSensitive, setFindCaseSensitive] = useState(false);
+  const [findEntireWord, setFindEntireWord] = useState(false);
+  const [findSnapshot, setFindSnapshot] = useState<PdfFindSnapshot>(INITIAL_PDF_FIND_SNAPSHOT);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [viewportElement, setViewportElement] = useState<HTMLDivElement | null>(null);
@@ -235,6 +248,7 @@ function PdfWorkspace({
         internalLinkInterceptorRef.current
           ? internalLinkInterceptorRef.current(destination, proceed)
           : Promise.resolve(false),
+      onFindState: setFindSnapshot,
       onError: setLoadError,
     })
       .then((next) => {
@@ -401,6 +415,107 @@ function PdfWorkspace({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [historyState.canRedo, historyState.canUndo, navigateHistory, writing]);
 
+  const handleOpenFind = useCallback(() => {
+    const selectedText = extractInitialFindQuery(window.getSelection()?.toString() ?? '');
+    const nextQuery = selectedText || findQuery;
+    setPanel('closed');
+    setFindOpen(true);
+    setFindFocusNonce((nonce) => nonce + 1);
+    if (selectedText && selectedText !== findQuery) {
+      setFindQuery(selectedText);
+    }
+    if (controller && nextQuery.trim()) {
+      controller.find({
+        query: nextQuery,
+        type: '',
+        caseSensitive: findCaseSensitive,
+        entireWord: findEntireWord,
+      });
+    }
+  }, [controller, findCaseSensitive, findEntireWord, findQuery]);
+
+  const handleCloseFind = useCallback(() => {
+    setFindOpen(false);
+    controller?.clearFind();
+  }, [controller]);
+
+  const handleFindQueryChange = useCallback(
+    (nextQuery: string) => {
+      setFindQuery(nextQuery);
+      controller?.find({
+        query: nextQuery,
+        type: '',
+        caseSensitive: findCaseSensitive,
+        entireWord: findEntireWord,
+      });
+    },
+    [controller, findCaseSensitive, findEntireWord],
+  );
+
+  const handleFindStep = useCallback(
+    (findPrevious: boolean) => {
+      if (!controller || !findQuery.trim()) return;
+      controller.find({
+        query: findQuery,
+        type: 'again',
+        findPrevious,
+        caseSensitive: findCaseSensitive,
+        entireWord: findEntireWord,
+      });
+    },
+    [controller, findCaseSensitive, findEntireWord, findQuery],
+  );
+
+  const handleToggleFindCaseSensitive = useCallback(() => {
+    const next = !findCaseSensitive;
+    setFindCaseSensitive(next);
+    if (controller && findQuery.trim()) {
+      controller.find({
+        query: findQuery,
+        type: 'casesensitivitychange',
+        caseSensitive: next,
+        entireWord: findEntireWord,
+      });
+    }
+  }, [controller, findCaseSensitive, findEntireWord, findQuery]);
+
+  const handleToggleFindEntireWord = useCallback(() => {
+    const next = !findEntireWord;
+    setFindEntireWord(next);
+    if (controller && findQuery.trim()) {
+      controller.find({
+        query: findQuery,
+        type: 'entirewordchange',
+        caseSensitive: findCaseSensitive,
+        entireWord: next,
+      });
+    }
+  }, [controller, findCaseSensitive, findEntireWord, findQuery]);
+
+  // Intercept Ctrl/Cmd+F, Ctrl/Cmd+G, and F3 for custom PDF find that preserves text styling.
+  useEffect(() => {
+    if (!controller) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const action = resolveFindShortcut({
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+        isFindOpen: findOpen,
+      });
+      if (!action) return;
+      event.preventDefault();
+      if (action === 'open') {
+        handleOpenFind();
+      } else {
+        handleFindStep(action === 'previous');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [controller, findOpen, handleFindStep, handleOpenFind]);
+
   // Support desktop Left/Right arrow keys for previous/next page navigation.
   useEffect(() => {
     if (!controller) return;
@@ -555,9 +670,25 @@ function PdfWorkspace({
           />
         </div>
 
+        <PdfFindBar
+          open={findOpen}
+          focusNonce={findFocusNonce}
+          query={findQuery}
+          caseSensitive={findCaseSensitive}
+          entireWord={findEntireWord}
+          snapshot={findSnapshot}
+          onQueryChange={handleFindQueryChange}
+          onNext={() => handleFindStep(false)}
+          onPrevious={() => handleFindStep(true)}
+          onToggleCaseSensitive={handleToggleFindCaseSensitive}
+          onToggleEntireWord={handleToggleFindEntireWord}
+          onClose={handleCloseFind}
+        />
+
         <PdfAnnotatorToolbar
           panel={panel}
           onPanelChange={setPanel}
+          onOpenFind={handleOpenFind}
           documentTitle={resolvedTitle}
           documentDetail={documentDetail}
           originalUrl={source.kind === 'remote' ? source.originalUrl : undefined}

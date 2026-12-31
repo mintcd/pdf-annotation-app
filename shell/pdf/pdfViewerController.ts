@@ -2,6 +2,12 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import type { PDFViewer as PdfJsViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import { normalizePdfPosition, type PdfAnnotationRecord } from '../../core/domain/records.ts';
 import {
+  INITIAL_PDF_FIND_SNAPSHOT,
+  PDFJS_FIND_STATE,
+  mapPdfJsFindState,
+  type PdfFindSnapshot,
+} from '../../core/pdf/find.ts';
+import {
   computePinchStep,
   geometryFromSelectionRects,
   pointInRect,
@@ -20,6 +26,13 @@ import type { PdfSource } from '../../core/pdf/source.ts';
 
 export type PdfTextSelection = { text: string; geometry: PdfSelectionGeometry[] };
 export type PdfViewState = { currentPage: number; totalPages: number; zoom: number };
+export type PdfFindCommand = {
+  readonly query: string;
+  readonly type?: '' | 'again' | 'casesensitivitychange' | 'entirewordchange';
+  readonly findPrevious?: boolean;
+  readonly caseSensitive?: boolean;
+  readonly entireWord?: boolean;
+};
 
 type ViewerOptions = {
   container: HTMLDivElement;
@@ -34,6 +47,7 @@ type ViewerOptions = {
   onOutlineError: (message: string) => void;
   onNavigate: (fromPage: number, toPage: number) => void;
   onInternalLink?: (destination: unknown, proceed: () => Promise<void>) => Promise<boolean>;
+  onFindState?: (snapshot: PdfFindSnapshot) => void;
   onError: (message: string) => void;
 };
 
@@ -47,6 +61,8 @@ export type PdfViewerController = {
   fitWidth: () => void;
   setHighlights: (rows: readonly PdfAnnotationRecord[], selectedId: string | null) => void;
   setScrubbing: (active: boolean) => void;
+  find: (command: PdfFindCommand) => void;
+  clearFind: () => void;
   clearSelection: () => void;
   getData: () => Promise<Uint8Array>;
 };
@@ -203,7 +219,7 @@ export async function createPdfViewerController(options: ViewerOptions): Promise
     externalLinkTarget: LinkTarget.BLANK,
     externalLinkRel: 'noopener noreferrer',
   });
-  const findController = new PDFFindController({ eventBus, linkService });
+  const findController = new PDFFindController({ eventBus, linkService, delay: 120 });
   // v6 accepts abortSignal but its published options declaration omits it.
   const viewerOptions = {
     container,
@@ -615,6 +631,49 @@ export async function createPdfViewerController(options: ViewerOptions): Promise
     scheduleFullPaint();
   });
   resizeObserver.observe(container);
+  let activeFindQuery = '';
+  let lastFindStateCode: number = PDFJS_FIND_STATE.FOUND;
+
+  const emitFindSnapshot = (
+    stateCode: number,
+    matchesCount?: { current?: number; total?: number },
+    rawQuery?: string | null,
+  ) => {
+    if (signal.aborted) return;
+    const query = typeof rawQuery === 'string' ? rawQuery : activeFindQuery;
+    lastFindStateCode = stateCode;
+    options.onFindState?.(
+      mapPdfJsFindState({
+        stateCode,
+        query,
+        current: matchesCount?.current ?? 0,
+        total: matchesCount?.total ?? 0,
+      }),
+    );
+  };
+
+  eventBus.on(
+    'updatefindcontrolstate',
+    (event: {
+      state: number;
+      matchesCount?: { current?: number; total?: number };
+      rawQuery?: string | null;
+    }) => {
+      emitFindSnapshot(event.state, event.matchesCount, event.rawQuery);
+    },
+    { signal },
+  );
+  eventBus.on(
+    'updatefindmatchescount',
+    (event: { matchesCount?: { current?: number; total?: number } }) => {
+      const nextState = (event.matchesCount?.total ?? 0) > 0
+        ? PDFJS_FIND_STATE.FOUND
+        : lastFindStateCode;
+      emitFindSnapshot(nextState, event.matchesCount);
+    },
+    { signal },
+  );
+
   eventBus.on('pagechanging', reportState, { signal });
   eventBus.on('scalechanging', () => {
     reportState();
@@ -752,6 +811,31 @@ export async function createPdfViewerController(options: ViewerOptions): Promise
         if (!active && !signal.aborted && pdfDocument) {
           viewer.update();
         }
+      },
+      find: (command) => {
+        if (signal.aborted || !pdfDocument) return;
+        activeFindQuery = command.query;
+        if (!command.query.trim()) {
+          eventBus.dispatch('findbarclose', { source: viewer });
+          options.onFindState?.(INITIAL_PDF_FIND_SNAPSHOT);
+          return;
+        }
+        eventBus.dispatch('find', {
+          source: viewer,
+          type: command.type ?? '',
+          query: command.query,
+          caseSensitive: Boolean(command.caseSensitive),
+          entireWord: Boolean(command.entireWord),
+          highlightAll: true,
+          findPrevious: Boolean(command.findPrevious),
+          matchDiacritics: false,
+        });
+      },
+      clearFind: () => {
+        activeFindQuery = '';
+        if (signal.aborted) return;
+        eventBus.dispatch('findbarclose', { source: viewer });
+        options.onFindState?.(INITIAL_PDF_FIND_SNAPSHOT);
       },
       clearSelection,
       getData: () => loadedDocument.getData(),

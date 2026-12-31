@@ -1,0 +1,188 @@
+.container {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  z-index: 9997;
+  max-width: calc(100dvw - 24px);
+  font-family: var(--ds-font-family-sans);
+  animation: findBarEnter 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes findBarEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.38rem 0.48rem;
+  border: 1px solid var(--ds-color-border);
+  border-radius: 14px;
+  color: var(--ds-color-text);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 16px 40px rgba(12, 20, 36, 0.16),
+    0 3px 10px rgba(12, 20, 36, 0.08);
+  backdrop-filter: blur(20px);
+}
+
+.inputGroup {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0 0.55rem;
+  height: 34px;
+  border: 1px solid var(--ds-color-border);
+  border-radius: 10px;
+  background: var(--ds-color-surface-subtle);
+  color: var(--ds-color-text-tertiary);
+  transition:
+    border-color var(--ds-motion-fast) var(--ds-ease-standard),
+    background-color var(--ds-motion-fast) var(--ds-ease-standard),
+    box-shadow var(--ds-motion-fast) var(--ds-ease-standard);
+}
+
+.inputGroup:focus-within {
+  border-color: var(--ds-color-primary);
+  background: var(--ds-color-surface);
+  color: var(--ds-color-primary);
+  box-shadow: var(--ds-focus-ring);
+}
+
+.inputGroupEmptyMatch {
+  border-color: #f1cbd2;
+  background: #fff7f8;
+}
+
+.input {
+  width: min(14.5rem, 42vw);
+  min-width: 6.5rem;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  outline: none;
+  color: var(--ds-color-text);
+  background: transparent;
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+.input::placeholder {
+  color: var(--ds-color-text-tertiary);
+}
+
+.input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.count {
+  flex: 0 0 auto;
+  min-width: 2.8rem;
+  color: var(--ds-color-text-secondary);
+  font-size: 0.72rem;
+  font-weight: var(--ds-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.countNotFound {
+  color: var(--ds-color-danger, #dc2626);
+}
+
+.divider {
+  width: 1px;
+  height: 20px;
+  flex: 0 0 auto;
+  background: var(--ds-color-border);
+}
+
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex: 0 0 auto;
+}
+
+.iconButton {
+  display: inline-grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--ds-color-text-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: var(--ds-font-weight-bold);
+  cursor: pointer;
+  transition:
+    color var(--ds-motion-fast) var(--ds-ease-standard),
+    background-color var(--ds-motion-fast) var(--ds-ease-standard),
+    border-color var(--ds-motion-fast) var(--ds-ease-standard),
+    box-shadow var(--ds-motion-fast) var(--ds-ease-standard);
+}
+
+.iconButton:hover:not(:disabled) {
+  color: var(--ds-color-text);
+  background: var(--ds-color-surface-subtle);
+}
+
+.iconButton:focus-visible {
+  outline: none;
+  box-shadow: var(--ds-focus-ring);
+}
+
+.iconButton:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.iconButtonActive {
+  color: var(--ds-color-primary);
+  border-color: var(--ds-color-blue-200);
+  background: var(--ds-color-primary-soft);
+}
+
+.iconButtonActive:hover:not(:disabled) {
+  color: var(--ds-color-primary);
+  background: var(--ds-color-primary-soft-hover);
+}
+
+@media (max-width: 600px) {
+  .container {
+    left: max(10px, env(safe-area-inset-left, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+    max-width: none;
+  }
+
+  .bar {
+    width: 100%;
+    padding: 0.34rem 0.4rem;
+    gap: 0.25rem;
+  }
+
+  .input {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .container {
+    animation: none !important;
+  }
+}
