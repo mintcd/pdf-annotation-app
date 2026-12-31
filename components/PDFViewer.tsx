@@ -9,6 +9,7 @@ import {
   type PdfDocumentRecord,
 } from '../core/domain/records.ts';
 import type { PdfOutlineNode, PdfSelectionGeometry } from '../core/pdf/geometry.ts';
+import { resolvePageArrowNavigation } from '../core/pdf/keyboardNavigation.ts';
 import type { PdfSource } from '../core/pdf/source.ts';
 import {
   INITIAL_PAGE_HISTORY,
@@ -67,6 +68,14 @@ function isEditableEventTarget(target: EventTarget | null): boolean {
   if (target.isContentEditable) return true;
   const tag = target.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
+function isArrowNavigationBlockedTarget(target: EventTarget | null): boolean {
+  if (isEditableEventTarget(target)) return true;
+  if (!(target instanceof HTMLElement)) return false;
+  return Boolean(
+    target.closest('[role="radiogroup"], [role="slider"], [role="menu"], [role="listbox"], [role="tablist"], [role="dialog"]'),
+  );
 }
 
 export default function PDFViewer(props: PDFViewerProps) {
@@ -391,6 +400,38 @@ function PdfWorkspace({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [historyState.canRedo, historyState.canUndo, navigateHistory, writing]);
+
+  // Support desktop Left/Right arrow keys for previous/next page navigation.
+  useEffect(() => {
+    if (!controller) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      const activeSelection = window.getSelection();
+      const hasTextSelection = Boolean(
+        activeSelection && !activeSelection.isCollapsed && activeSelection.toString().trim().length > 0,
+      );
+      const hasOpenOverlay =
+        panel !== 'closed' || Boolean(document.querySelector('[role="dialog"], [role="menu"]'));
+      const decision = resolvePageArrowNavigation({
+        key: event.key,
+        altKey: event.altKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        shiftKey: event.shiftKey,
+        defaultPrevented: event.defaultPrevented,
+        isEditableTarget: isArrowNavigationBlockedTarget(event.target),
+        hasOpenOverlay,
+        hasTextSelection,
+        currentPage: controller.viewer.currentPageNumber,
+        totalPages: controller.viewer.pagesCount,
+      });
+      if (decision.kind !== 'navigate') return;
+      event.preventDefault();
+      controller.setPage(decision.targetPage);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [controller, panel]);
 
   const goToPage = (page: number) => {
     if (!controller) return;

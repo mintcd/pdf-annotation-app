@@ -261,3 +261,30 @@ test('academic-paper plugin intercepts DOI href clicks, displays OpenAlex metada
   await expect(dialog).toHaveCount(0);
   expect(apiRequests).toHaveLength(1);
 });
+
+test('desktop left and right arrow keys step to previous and next page unless an overlay or input is active', async ({ page }) => {
+  await openApp(page);
+
+  // Page 1 -> Page 2 -> Page 3 via ArrowRight
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.page[data-page-number="2"] canvas').first()).toBeVisible();
+  await openToolbarMenu(page);
+  await expect(page.getByRole('textbox', { name: 'Page number' })).toHaveValue('2');
+
+  // While the floating menu overlay is open, ArrowRight must not change pages
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('textbox', { name: 'Page number' })).toHaveValue('2');
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.page[data-page-number="3"] canvas').first()).toBeVisible();
+  await openToolbarMenu(page);
+  await expect(page.getByRole('textbox', { name: 'Page number' })).toHaveValue('3');
+  await page.keyboard.press('Escape');
+
+  // Page 3 -> Page 2 -> Page 1 via ArrowLeft
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await openToolbarMenu(page);
+  await expect(page.getByRole('textbox', { name: 'Page number' })).toHaveValue('1');
+});

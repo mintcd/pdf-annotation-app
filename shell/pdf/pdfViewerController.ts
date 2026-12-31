@@ -41,6 +41,7 @@ export type PdfViewerController = {
   viewer: PdfJsViewer;
   document: PDFDocumentProxy;
   goToPage: (page: number) => void;
+  setPage: (page: number) => void;
   zoomIn: () => void;
   zoomOut: () => void;
   fitWidth: () => void;
@@ -729,6 +730,11 @@ export async function createPdfViewerController(options: ViewerOptions): Promise
       document: loadedDocument,
       goToPage: (page) =>
         viewer.scrollPageIntoView({ pageNumber: Math.min(viewer.pagesCount, Math.max(1, Math.trunc(page))) }),
+      setPage: (page) => {
+        if (!pdfDocument || viewer.pagesCount < 1) return;
+        const target = Math.min(viewer.pagesCount, Math.max(1, Math.trunc(page)));
+        viewer.currentPageNumber = target;
+      },
       zoomIn: () => viewer.updateScale({ steps: 1 }),
       zoomOut: () => viewer.updateScale({ steps: -1 }),
       fitWidth: () => {
