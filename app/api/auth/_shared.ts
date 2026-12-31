@@ -1,75 +1,63 @@
-import { getEnv } from '../../../utils/env'
+import { validateCredentialsPayload, type CredentialsInput } from '../../../core/auth/sessionPolicy.ts';
 import {
-  ANONYMOUS_USER_ID,
   normalizeUserId,
+  normalizeUsernameInput,
   syncSessionForUserId,
   type SyncSession,
-} from '../../../utils/syncIdentity'
-import { isSameOriginRequest, issueSessionCookie, revokeSession } from '../../../lib/serverSession'
+} from '../../../core/auth/syncIdentity.ts';
+import { getEnv } from '../../../shell/server/env.ts';
+import {
+  isSameOriginRequest,
+  issueSessionCookie,
+  revokeSession,
+  sha256Hex,
+} from '../../../shell/server/session.ts';
 
 export class AuthRequestError extends Error {
   constructor(
     message: string,
     public readonly status = 400,
   ) {
-    super(message)
+    super(message);
   }
 }
 
-export type Credentials = {
-  readonly username: string
-  readonly password: string
-}
+export type Credentials = CredentialsInput;
 
 export type UserRow = {
-  readonly id: string
-  readonly username: string
-  readonly password_hash: string | null
-}
+  readonly id: string;
+  readonly username: string;
+  readonly password_hash: string | null;
+};
 
 export async function readCredentials(request: Request): Promise<Credentials> {
-  assertSameOrigin(request)
-  let body: unknown
+  assertSameOrigin(request);
+  let body: unknown;
   try {
-    body = await request.json()
+    body = await request.json();
   } catch {
-    throw new AuthRequestError('Enter username and password')
+    throw new AuthRequestError('Enter username and password');
   }
 
-  if (body === null || typeof body !== 'object') {
-    throw new AuthRequestError('Enter username and password')
+  const parsed = validateCredentialsPayload(body);
+  if (!parsed.ok) {
+    throw new AuthRequestError(parsed.error);
   }
-
-  const record = body as Record<string, unknown>
-  const rawUsername = record.username
-  const rawPassword = record.password
-  if (typeof rawUsername !== 'string' || typeof rawPassword !== 'string') {
-    throw new AuthRequestError('Enter username and password')
-  }
-
-  const username = normalizeUsername(rawUsername)
-  const password = rawPassword.trim()
-  if (password === '') {
-    throw new AuthRequestError('Enter username and password')
-  }
-
-  return { username, password }
+  return parsed.credentials;
 }
 
 export function normalizeUsername(value: string): string {
-  const username = normalizeUserId(value)
-  if (username === ANONYMOUS_USER_ID) {
-    throw new AuthRequestError('Enter a username')
-  }
-  return username
+  const result = normalizeUsernameInput(value);
+  if (!result.ok) throw new AuthRequestError(result.error);
+  return result.username;
 }
 
 export async function userIdForUsername(username: string): Promise<string> {
-  return sha256Hex(normalizeUsername(username))
+  return sha256Hex(normalizeUsername(username));
 }
 
 export async function hashPassword(password: string): Promise<string> {
-  return sha256Hex(password)
+  return sha256Hex(password);
 }
 
 export async function findUserByUsername(username: string): Promise<UserRow | null> {
@@ -77,7 +65,7 @@ export async function findUserByUsername(username: string): Promise<UserRow | nu
     'SELECT id, username, password_hash FROM users WHERE username = ? LIMIT 1',
   )
     .bind(normalizeUsername(username))
-    .first<UserRow>()
+    .first<UserRow>();
 }
 
 export async function findUserById(userId: string): Promise<UserRow | null> {
@@ -85,7 +73,7 @@ export async function findUserById(userId: string): Promise<UserRow | null> {
     'SELECT id, username, password_hash FROM users WHERE id = ? LIMIT 1',
   )
     .bind(normalizeUserId(userId))
-    .first<UserRow>()
+    .first<UserRow>();
 }
 
 export async function sessionResponse(
@@ -93,27 +81,27 @@ export async function sessionResponse(
   session: SyncSession,
   init: ResponseInit = {},
 ): Promise<Response> {
-  const headers = new Headers(init.headers)
-  headers.set('cache-control', 'no-store')
-  headers.set('set-cookie', await issueSessionCookie(request, getEnv().DB, session.userId))
+  const headers = new Headers(init.headers);
+  headers.set('cache-control', 'no-store');
+  headers.set('set-cookie', await issueSessionCookie(request, getEnv().DB, session.userId));
   return Response.json(session, {
     ...init,
     headers,
-  })
+  });
 }
 
-export async function signedOutResponse(request: Request, init: ResponseInit = {}): Promise<Response> {
-  assertSameOrigin(request)
-  const headers = new Headers(init.headers)
-  headers.set('cache-control', 'no-store')
-  headers.set(
-    'set-cookie',
-    await revokeSession(request, getEnv().DB),
-  )
+export async function signedOutResponse(
+  request: Request,
+  init: ResponseInit = {},
+): Promise<Response> {
+  assertSameOrigin(request);
+  const headers = new Headers(init.headers);
+  headers.set('cache-control', 'no-store');
+  headers.set('set-cookie', await revokeSession(request, getEnv().DB));
   return Response.json(syncSessionForUserId(undefined), {
     ...init,
     headers,
-  })
+  });
 }
 
 export function errorResponse(error: unknown): Response {
@@ -124,27 +112,21 @@ export function errorResponse(error: unknown): Response {
         status: error.status,
         headers: { 'cache-control': 'no-store' },
       },
-    )
+    );
   }
 
-  console.error('Authentication request failed', error)
+  console.error('Authentication request failed', error);
   return Response.json(
     { error: 'Authentication failed' },
     {
       status: 500,
       headers: { 'cache-control': 'no-store' },
     },
-  )
+  );
 }
 
 export function assertSameOrigin(request: Request): void {
-  if (!isSameOriginRequest(request)) throw new AuthRequestError('Cross-origin request denied', 403)
-}
-
-async function sha256Hex(value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(value)
-  const hash = await crypto.subtle.digest('SHA-256', bytes)
-  return [...new Uint8Array(hash)]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')
+  if (!isSameOriginRequest(request)) {
+    throw new AuthRequestError('Cross-origin request denied', 403);
+  }
 }

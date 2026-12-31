@@ -1,17 +1,16 @@
-import { readTrustedSession } from '../../../../lib/serverSession'
-import { getEnv } from '../../../../utils/env'
-import { errorResponse } from '../_shared'
+import { getEnv } from '../../../../shell/server/env.ts';
+import { readTrustedSession } from '../../../../shell/server/session.ts';
+import { errorResponse } from '../_shared.ts';
 
-export const runtime = 'edge'
+export const runtime = 'edge';
 
 export async function GET(request: Request): Promise<Response> {
   try {
-    const env = getEnv()
-    const session = await readTrustedSession(request, env.DB)
-    const deploymentVersion = __SYNC_PRODUCTION__
-      ? env.CF_VERSION_METADATA?.id || __SYNC_DEPLOYMENT_VERSION__ : __SYNC_DEPLOYMENT_VERSION__
-    return Response.json({ ...session, deploymentVersion }, {
+    const session = await readTrustedSession(request, getEnv().DB);
+    return Response.json(session, {
       headers: { 'cache-control': 'no-store' },
-    })
-  } catch (error) { return errorResponse(error) }
+    });
+  } catch (error) {
+    return errorResponse(error);
+  }
 }

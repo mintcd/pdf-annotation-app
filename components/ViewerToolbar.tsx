@@ -9,45 +9,46 @@ import {
   Undo2,
   ZoomIn,
   ZoomOut,
-} from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { Badge, type BadgeTone } from './design-system/badge'
-import { Button } from './design-system/button'
+} from 'lucide-react';
+import { useState } from 'react';
+import type { PersistenceStatus } from '../core/pdf/viewerState.ts';
+import { Badge, type BadgeTone } from './design-system/badge.ts';
+import { Button } from './design-system/button.ts';
 import {
   Toolbar,
   ToolbarGroup,
   ToolbarSeparator,
   ToolbarSpacer,
-} from './design-system/toolbar'
+} from './design-system/toolbar.ts';
 
-export type PersistenceStatus = 'loading' | 'synced' | 'syncing' | 'queued' | 'error'
+export type { PersistenceStatus };
 
 type ViewerToolbarProps = {
-  annotationCount: number;
-  annotationsOpen: boolean;
-  canJumpBack: boolean;
-  canJumpForward: boolean;
-  currentPage: number;
-  totalPages: number;
-  zoom: number;
-  onPageChange: (page: number) => void;
-  onZoomIn: () => void;
-  onZoomOut: () => void;
-  onFitWidth: () => void;
-  onDownload: () => Promise<void>;
-  downloading: boolean;
-  canUndo: boolean;
-  canRedo: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
-  onChromeToggle?: () => void;
-  onAnnotationsToggle: () => void;
-  onJumpBack: () => void;
-  onJumpForward: () => void;
-  onOutlineToggle: () => void;
-  outlineOpen: boolean;
-  persistenceStatus: PersistenceStatus;
-}
+  readonly annotationCount: number;
+  readonly annotationsOpen: boolean;
+  readonly canJumpBack: boolean;
+  readonly canJumpForward: boolean;
+  readonly currentPage: number;
+  readonly totalPages: number;
+  readonly zoom: number;
+  readonly onPageChange: (page: number) => void;
+  readonly onZoomIn: () => void;
+  readonly onZoomOut: () => void;
+  readonly onFitWidth: () => void;
+  readonly onDownload: () => Promise<void>;
+  readonly downloading: boolean;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly onUndo: () => void;
+  readonly onRedo: () => void;
+  readonly onChromeToggle?: () => void;
+  readonly onAnnotationsToggle: () => void;
+  readonly onJumpBack: () => void;
+  readonly onJumpForward: () => void;
+  readonly onOutlineToggle: () => void;
+  readonly outlineOpen: boolean;
+  readonly persistenceStatus: PersistenceStatus;
+};
 
 export default function ViewerToolbar({
   annotationCount,
@@ -75,23 +76,23 @@ export default function ViewerToolbar({
   outlineOpen,
   persistenceStatus,
 }: ViewerToolbarProps) {
-  const [pageDraft, setPageDraft] = useState('1')
-
-  useEffect(() => {
-    setPageDraft(String(Math.max(1, currentPage || 1)))
-  }, [currentPage])
+  const [editingPageDraft, setEditingPageDraft] = useState<string | null>(null);
+  const pageDraft = editingPageDraft ?? String(Math.max(1, currentPage || 1));
 
   const goToDraftPage = () => {
-    if (totalPages < 1) return
+    if (totalPages < 1) {
+      setEditingPageDraft(null);
+      return;
+    }
     const pageNumber = Math.min(
       Math.max(Number.parseInt(pageDraft, 10) || 1, 1),
       Math.max(totalPages, 1),
-    )
-    onPageChange(pageNumber)
-    setPageDraft(String(pageNumber))
-  }
+    );
+    onPageChange(pageNumber);
+    setEditingPageDraft(null);
+  };
 
-  const zoomPercent = Math.round((zoom || 1) * 100)
+  const zoomPercent = Math.round((zoom || 1) * 100);
   const saveLabel = persistenceStatus === 'loading'
     ? 'Loading annotations...'
     : persistenceStatus === 'error'
@@ -100,14 +101,14 @@ export default function ViewerToolbar({
         ? 'Syncing'
         : persistenceStatus === 'queued'
           ? 'Queued'
-          : 'Synced'
+          : 'Synced';
   const saveTone: BadgeTone = persistenceStatus === 'error'
     ? 'danger'
     : persistenceStatus === 'syncing' || persistenceStatus === 'queued'
       ? 'warning'
       : persistenceStatus === 'synced'
         ? 'success'
-        : 'neutral'
+        : 'neutral';
 
   return (
     <Toolbar className="viewer-toolbar" aria-label="PDF controls">
@@ -140,11 +141,11 @@ export default function ViewerToolbar({
             value={pageDraft}
             inputMode="numeric"
             aria-label="Page number"
-            onChange={(event) => setPageDraft(event.target.value.replace(/\D/g, ''))}
+            onChange={(event) => setEditingPageDraft(event.target.value.replace(/\D/g, ''))}
             onBlur={goToDraftPage}
             onFocus={(event) => event.currentTarget.select()}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') goToDraftPage()
+              if (event.key === 'Enter') goToDraftPage();
             }}
           />
           <span>of {Math.max(totalPages, 1)}</span>
@@ -237,5 +238,5 @@ export default function ViewerToolbar({
         {annotationCount}
       </Button>
     </Toolbar>
-  )
+  );
 }

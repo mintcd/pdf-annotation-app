@@ -3,7 +3,7 @@ name: Deploy PDF App
 on:
   push:
     branches:
-      - main
+      # - main
       - master
 
 concurrency:

@@ -1,106 +1,277 @@
-import { useMemo, useSyncExternalStore } from 'react'
-import type { PdfAnnotationRow, PdfDocumentRow } from '../../../utils/pdfSync'
-import type { HighlightColorRow } from '../../../utils/highlightColors'
+import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  createDatabase,
+  createQueryBuilder,
+  type DatabaseDriver,
+  type EntityName,
+  type PureSelectBuilder,
+  type QueryBuilderOf,
+  type SchemaDef,
+  type TypedRow,
+} from '@mintcd/sync-engine/database';
+import { MemoryInstance, executeQuery, matchesWhere, type RecordData } from '@mintcd/sync-engine/query';
+import { schema, type AppSchema } from '../../../sync.config.ts';
+import type { AnnotationRowValues, DocumentRowValues, HighlightColorRowValues } from '../../../core/domain/records.ts';
 
-type StubTables = {
-  documents: PdfDocumentRow[]
-  annotations: PdfAnnotationRow[]
-  highlight_colors: HighlightColorRow[]
-}
-type TableName = keyof StubTables
-type StubRow<Name extends TableName> = StubTables[Name][number]
-type Write = { table: TableName; operation: 'put' | 'delete'; key: string }
+type Def = SchemaDef<AppSchema>;
+type WriteLog = { readonly kind: string; readonly entity: string; readonly id?: string };
 
-const storageKey = 'pdf-react-integration-fixture'
-let tables: StubTables = { documents: [], annotations: [], highlight_colors: [] }
-const listeners = new Set<() => void>()
-const writes: Write[] = []
-let syncCalls = 0
+type PersistedState = {
+  Document: Record<string, DocumentRowValues>;
+  Annotation: Record<string, AnnotationRowValues>;
+  HighlightColor: Record<string, HighlightColorRowValues>;
+};
 
-function keyOf(row: unknown): string {
-  const value = row as { id?: string; color?: string }
-  return value.id ?? value.color
-}
+const STORAGE_KEY = 'pdf-react-integration-fixture-v3';
+const EMPTY_PERSISTED: PersistedState = { Document: {}, Annotation: {}, HighlightColor: {} };
 
-function publish(next: StubTables) {
-  tables = next
-  localStorage.setItem(storageKey, JSON.stringify(tables))
-  listeners.forEach((listener) => listener())
-}
+let state: PersistedState = structuredClone(EMPTY_PERSISTED);
+let version = 0;
+const listeners = new Set<() => void>();
+const writes: WriteLog[] = [];
+let syncCalls = 0;
 
-const clients = new Map<TableName, unknown>()
-function table<Name extends TableName>(name: Name) {
-  type Client = {
-    all: () => StubRow<Name>[]
-    get: (key: Partial<StubRow<Name>>) => StubRow<Name> | undefined
-    put: (row: StubRow<Name>) => Promise<void>
-    delete: (key: Partial<StubRow<Name>>) => Promise<void>
-  }
-  if (!clients.has(name)) {
-    const client: Client = {
-      all: () => tables[name] as StubRow<Name>[],
-      get: (key) => (tables[name] as StubRow<Name>[]).find((row) => keyOf(row) === keyOf(key)),
-      async put(row) {
-        const key = keyOf(row)
-        const rows = (tables[name] as StubRow<Name>[]).filter((existing) => keyOf(existing) !== key)
-        writes.push({ table: name, operation: 'put', key })
-        publish({ ...tables, [name]: [...rows, structuredClone(row)] })
-      },
-      async delete(key) {
-        writes.push({ table: name, operation: 'delete', key: keyOf(key) })
-        publish({ ...tables, [name]: (tables[name] as StubRow<Name>[]).filter((row) => keyOf(row) !== keyOf(key)) })
-      },
+function toInstance(s: PersistedState): MemoryInstance {
+  const instance = new MemoryInstance({ mode: 'complete' });
+  for (const entity of ['Document', 'Annotation', 'HighlightColor'] as const) {
+    for (const [id, values] of Object.entries(s[entity])) {
+      instance.set(entity, id, { rev: 1, values: values as unknown as RecordData });
     }
-    clients.set(name, client)
   }
-  return clients.get(name) as Client
+  return instance;
 }
 
-const db = { table }
-const sync = async () => { syncCalls += 1 }
-const session = { streamId: 'fixture-stream', authenticated: true, userId: 'fixture-user', username: 'Fixture' }
-const subscribe = (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }
-const getSnapshot = () => tables
+function publish(next: PersistedState) {
+  state = next;
+  version += 1;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  listeners.forEach((listener) => listener());
+}
 
-/** Test-only local row store: deliberately supplies no real sync transport or authority. */
-export function usePdfSyncEngine() {
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-  return useMemo(() => ({
-    db, tables: snapshot, sync, session, ready: true, isOnline: true,
-    phase: 'idle', error: null, pendingProposalCount: 0, acceptedAwaitingConfirmationCount: 0,
-  }), [snapshot])
+const driver: DatabaseDriver = {
+  async query(query) {
+    return executeQuery(schema, toInstance(state), query);
+  },
+  async write(operations) {
+    const next: PersistedState = structuredClone(state);
+    for (const op of operations) {
+      const entity = op.entity as keyof PersistedState;
+      const bucket = next[entity] as Record<string, Record<string, unknown>>;
+      if (op.kind === 'insert') {
+        bucket[op.id] = { ...(op.values as Record<string, unknown>) };
+        writes.push({ kind: 'insert', entity, id: op.id });
+      } else if (op.kind === 'update') {
+        const target = op.target;
+        const ids = target.kind === 'id'
+          ? [target.key]
+          : Object.entries(bucket)
+              .filter(([, row]) =>
+                target.kind === 'all' || matchesWhere(row as RecordData, target.where),
+              )
+              .map(([id]) => id);
+        for (const id of ids) {
+          if (bucket[id]) {
+            bucket[id] = { ...bucket[id], ...(op.values as Record<string, unknown>) };
+            writes.push({ kind: 'update', entity, id });
+          }
+        }
+      } else if (op.kind === 'delete') {
+        const target = op.target;
+        const ids = target.kind === 'id'
+          ? [target.key]
+          : Object.entries(bucket)
+              .filter(([, row]) =>
+                target.kind === 'all' || matchesWhere(row as RecordData, target.where),
+              )
+              .map(([id]) => id);
+        for (const id of ids) {
+          delete bucket[id];
+          writes.push({ kind: 'delete', entity, id });
+        }
+      }
+    }
+    publish(next);
+    return { ok: true, txId: `stub-${version}`, guards: [], effects: [] };
+  },
+};
+
+const database = createDatabase(schema, driver);
+const pureQb = createQueryBuilder(schema);
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+const getVersion = () => version;
+
+const fixtureSession = {
+  streamId: 'user:fixture-user',
+  authenticated: true,
+  userId: 'fixture-user',
+  username: 'Fixture',
+};
+
+export function SyncProvider({ children }: { readonly children?: ReactNode }) {
+  return <>{children}</>;
+}
+
+export function AuthSyncProvider({ children }: { readonly children?: ReactNode }) {
+  return <>{children}</>;
+}
+
+export function useAuthSession() {
+  return useMemo(
+    () => ({
+      session: fixtureSession,
+      sessionReady: true,
+      verified: true,
+      sessionError: undefined,
+      refreshSession: async () => fixtureSession,
+      logoutSync: async () => undefined,
+      resetLocalSync: async () => undefined,
+    }),
+    [],
+  );
+}
+
+export function useDatabase() {
+  return database;
+}
+
+export function useSyncStatus() {
+  useSyncExternalStore(subscribe, getVersion, getVersion);
+  return useMemo(
+    () => ({
+      ready: true,
+      status: {
+        state: 'idle' as const,
+        scope: fixtureSession.streamId,
+        confirmedSeq: version,
+        pendingCount: 0,
+        activeStreams: [] as readonly string[],
+      },
+      sync: async () => {
+        syncCalls += 1;
+        return undefined;
+      },
+      subscribe: async () => undefined,
+      unsubscribe: async () => undefined,
+    }),
+    [],
+  );
+}
+
+export function useSyncEngine() {
+  const statusResult = useSyncStatus();
+  return useMemo(
+    () => ({
+      schema,
+      engine: undefined,
+      ready: true,
+      database,
+      status: statusResult.status,
+      conflicts: [],
+      clearConflicts: () => undefined,
+      sync: statusResult.sync,
+      subscribe: statusResult.subscribe,
+      unsubscribe: statusResult.unsubscribe,
+    }),
+    [statusResult],
+  );
+}
+
+export function useLiveQuery<E extends EntityName<Def>>(
+  build: (qb: QueryBuilderOf<Def>) => PureSelectBuilder<Def, E>,
+) {
+  const currentVersion = useSyncExternalStore(subscribe, getVersion, getVersion);
+  const query = build(pureQb).toQuery();
+  const queryKey = JSON.stringify(query);
+  return useMemo(() => {
+    void currentVersion;
+    const result = executeQuery(schema, toInstance(state), query);
+    return {
+      status: 'ready' as const,
+      rows: result.rows as readonly TypedRow<Def, E>[],
+      complete: true,
+      next: result.next,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentVersion, queryKey]);
 }
 
 export function initializeSyncStub(documentKey: string, seedSavedHighlight: boolean) {
-  writes.length = 0
-  syncCalls = 0
-  const saved = localStorage.getItem(storageKey)
-  if (saved) { tables = JSON.parse(saved); return }
-  tables = { documents: [], annotations: [], highlight_colors: [] }
-  if (!seedSavedHighlight) return
-  const now = '2026-10-18T10:00:00.000Z'
-  const rect = { origin: { x: 60, y: 75 }, size: { width: 170, height: 18 } }
-  tables = {
-    documents: [{
-      id: documentKey, source_key: documentKey, source_type: 'local', source_url: null,
-      file_name: 'react-integration.pdf', title: 'react-integration.pdf',
-      created_at: now, updated_at: now, number_of_annotations: 1,
-    }],
-    annotations: [{
-      id: 'existing-v1', document_id: documentKey, page_index: 0,
-      text: 'Existing v1 highlight', color: '#87ceeb', comment: 'Saved earlier',
-      created_at: now, updated_at: now,
-      position: JSON.stringify({ version: 1, kind: 'pdf-highlight', pageIndex: 0, rect, segmentRects: [rect] }),
-    }],
-    highlight_colors: [],
+  writes.length = 0;
+  syncCalls = 0;
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (saved) {
+    state = JSON.parse(saved) as PersistedState;
+    version += 1;
+    return;
   }
+  state = structuredClone(EMPTY_PERSISTED);
+  if (!seedSavedHighlight) return;
+
+  const now = '2026-10-18T10:00:00.000Z';
+  const rect = { origin: { x: 60, y: 75 }, size: { width: 170, height: 18 } };
+  state = {
+    Document: {
+      [documentKey]: {
+        sourceKey: documentKey,
+        sourceType: 'local',
+        sourceUrl: '',
+        fileName: 'react-integration.pdf',
+        title: 'react-integration.pdf',
+        createdAt: now,
+        updatedAt: now,
+      },
+    },
+    Annotation: {
+      'existing-v1': {
+        document: documentKey,
+        pageIndex: 0,
+        text: 'Existing v1 highlight',
+        color: '#87ceeb',
+        comment: 'Saved earlier',
+        createdAt: now,
+        updatedAt: now,
+        position: JSON.stringify({
+          version: 1,
+          kind: 'pdf-highlight',
+          pageIndex: 0,
+          rect,
+          segmentRects: [rect],
+        }),
+      },
+    },
+    HighlightColor: {},
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  version += 1;
 }
 
 export function stubSnapshot() {
-  return structuredClone({ tables, writes, syncCalls })
+  return structuredClone({
+    tables: {
+      documents: Object.entries(state.Document).map(([id, values]) => ({ id, ...values })),
+      annotations: Object.entries(state.Annotation).map(([id, values]) => ({ id, ...values })),
+      highlight_colors: Object.entries(state.HighlightColor).map(([color, values]) => ({ color, ...values })),
+    },
+    writes,
+    syncCalls,
+  });
 }
 
 /** Publish an incoming-row projection without recording a local table write. */
-export function receiveAnnotationPatch(id: string, patch: Partial<PdfAnnotationRow>) {
-  publish({ ...tables, annotations: tables.annotations.map((row) => row.id === id ? { ...row, ...patch } : row) })
+export function receiveAnnotationPatch(id: string, patch: Partial<AnnotationRowValues>) {
+  const existing = state.Annotation[id];
+  if (!existing) return;
+  publish({
+    ...state,
+    Annotation: {
+      ...state.Annotation,
+      [id]: { ...existing, ...patch },
+    },
+  });
 }

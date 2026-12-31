@@ -1,6 +1,5 @@
-'use client'
+'use client';
 
-import type { PdfOutlineNode } from '../lib/pdfGeometry'
 import {
   BookOpen,
   CornerDownRight,
@@ -10,35 +9,37 @@ import {
   Save,
   Trash2,
   X,
-} from 'lucide-react'
-import { type CSSProperties, useEffect, useMemo, useState } from 'react'
-import { Badge } from './design-system/badge'
-import { Button } from './design-system/button'
-import { IconButton } from './design-system/icon-button'
-import { Panel, PanelBody, PanelFooter, PanelHeader } from './design-system/panel'
+} from 'lucide-react';
+import { type CSSProperties, useMemo, useState } from 'react';
+import type { PdfOutlineNode } from '../core/pdf/geometry.ts';
+import {
+  countBookmarks,
+  getBookmarkAtPath,
+  getBookmarkTarget,
+  getTargetTitle,
+  pathsEqual,
+  removeBookmarkAtPath,
+  resolveNextSelectedPath,
+  updateBookmarkTree,
+  validateOutlineDraft,
+  type BookmarkTarget,
+  type OutlineDraft,
+} from '../core/pdf/outline.ts';
+import { Badge } from './design-system/badge.ts';
+import { Button } from './design-system/button.ts';
+import { IconButton } from './design-system/icon-button.ts';
+import { Panel, PanelBody, PanelFooter, PanelHeader } from './design-system/panel.ts';
 
 type DocumentOutlineSidebarProps = {
-  outline: PdfOutlineNode[]
-  loading: boolean
-  error?: string
-  currentPage: number
-  totalPages: number
-  onOutlineChange: (next: PdfOutlineNode[]) => void
-  onClose: () => void
-  onPageJump: (pageNumber: number) => void
-}
-
-type BookmarkTarget =
-  | { type: 'page'; pageIndex: number }
-  | { type: 'uri'; uri: string }
-
-type OutlineDraft = {
-  mode: 'sibling' | 'child' | 'edit'
-  targetPath: number[] | null
-  title: string
-  pageDraft: string
-  error: string
-}
+  readonly outline: PdfOutlineNode[];
+  readonly loading: boolean;
+  readonly error?: string;
+  readonly currentPage: number;
+  readonly totalPages: number;
+  readonly onOutlineChange: (next: PdfOutlineNode[]) => void;
+  readonly onClose: () => void;
+  readonly onPageJump: (pageNumber: number) => void;
+};
 
 export default function DocumentOutlineSidebar({
   outline: bookmarks,
@@ -50,27 +51,22 @@ export default function DocumentOutlineSidebar({
   onClose,
   onPageJump,
 }: DocumentOutlineSidebarProps) {
-  const [selectedPath, setSelectedPath] = useState<number[] | null>(null)
-  const [draft, setDraft] = useState<OutlineDraft | null>(null)
-  const status = loading ? 'loading' : error ? 'error' : 'ready'
+  const [selectedPathState, setSelectedPath] = useState<number[] | null>(null);
+  const [draftState, setDraft] = useState<OutlineDraft | null>(null);
+  const status = loading ? 'loading' : error ? 'error' : 'ready';
+  const selectedPath = loading ? null : selectedPathState;
+  const draft = loading ? null : draftState;
 
-  useEffect(() => {
-    if (loading) {
-      setSelectedPath(null)
-      setDraft(null)
-    }
-  }, [loading])
-
-  const itemCount = useMemo(() => countBookmarks(bookmarks), [bookmarks])
-  const selectedBookmark = selectedPath ? getBookmarkAtPath(bookmarks, selectedPath) : null
-  const pageCount = Math.max(totalPages, 1)
+  const itemCount = useMemo(() => countBookmarks(bookmarks), [bookmarks]);
+  const selectedBookmark = selectedPath ? getBookmarkAtPath(bookmarks, selectedPath) : null;
+  const pageCount = Math.max(totalPages, 1);
 
   const startDraft = (mode: OutlineDraft['mode']) => {
-    if ((mode === 'child' || mode === 'edit') && !selectedPath) return
+    if ((mode === 'child' || mode === 'edit') && !selectedPath) return;
 
-    const bookmark = mode === 'edit' ? selectedBookmark : null
-    const pageTarget = bookmark ? getBookmarkTarget(bookmark) : null
-    const draftPage = Math.min(Math.max(currentPage || 1, 1), pageCount)
+    const bookmark = mode === 'edit' ? selectedBookmark : null;
+    const pageTarget = bookmark ? getBookmarkTarget(bookmark) : null;
+    const draftPage = Math.min(Math.max(currentPage || 1, 1), pageCount);
 
     setDraft({
       mode,
@@ -78,60 +74,47 @@ export default function DocumentOutlineSidebar({
       title: bookmark?.title || 'New outline',
       pageDraft: String(pageTarget?.type === 'page' ? pageTarget.pageIndex + 1 : draftPage),
       error: '',
-    })
-  }
+    });
+  };
 
   const saveDraft = () => {
-    if (!draft) return
+    if (!draft) return;
 
-    const title = draft.title.trim()
-    const pageNumber = Number.parseInt(draft.pageDraft, 10)
-    if (!title) {
-      setDraft({ ...draft, error: 'Enter an outline name.' })
-      return
-    }
-    if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pageCount) {
-      setDraft({ ...draft, error: `Enter a page from 1 to ${pageCount}.` })
-      return
+    const validated = validateOutlineDraft(draft, pageCount);
+    if (!validated.ok) {
+      setDraft({ ...draft, error: validated.error });
+      return;
     }
 
-    const nextBookmark = createPageBookmark(title, pageNumber - 1)
-    const nextBookmarks = updateBookmarkTree(bookmarks, draft, nextBookmark)
+    const nextBookmarks = updateBookmarkTree(bookmarks, draft, validated.bookmark);
     if (!nextBookmarks) {
-      setDraft({ ...draft, error: 'Select an outline entry first.' })
-      return
+      setDraft({ ...draft, error: 'Select an outline entry first.' });
+      return;
     }
 
-    onOutlineChange(nextBookmarks)
-    setSelectedPath(resolveNextSelectedPath(draft, bookmarks))
-    setDraft(null)
-  }
+    onOutlineChange(nextBookmarks);
+    setSelectedPath(resolveNextSelectedPath(draft, bookmarks));
+    setDraft(null);
+  };
 
   const deleteSelected = () => {
-    if (!selectedPath || !selectedBookmark) return
+    if (!selectedPath || !selectedBookmark) return;
 
-    const hasChildren = (selectedBookmark.children?.length ?? 0) > 0
+    const hasChildren = (selectedBookmark.children?.length ?? 0) > 0;
     const confirmed = window.confirm(
-      hasChildren
-        ? 'Delete this outline and its sub-outlines?'
-        : 'Delete this outline?',
-    )
-    if (!confirmed) return
+      hasChildren ? 'Delete this outline and its sub-outlines?' : 'Delete this outline?',
+    );
+    if (!confirmed) return;
 
-    const nextBookmarks = removeBookmarkAtPath(bookmarks, selectedPath)
-    onOutlineChange(nextBookmarks)
-    setSelectedPath(null)
-    setDraft(null)
-  }
+    onOutlineChange(removeBookmarkAtPath(bookmarks, selectedPath));
+    setSelectedPath(null);
+    setDraft(null);
+  };
 
   const activateTarget = (target: BookmarkTarget) => {
-    if (target.type === 'uri') {
-      return
-    }
-
-    const pageNumber = target.pageIndex + 1
-    onPageJump(pageNumber)
-  }
+    if (target.type === 'uri') return;
+    onPageJump(target.pageIndex + 1);
+  };
 
   return (
     <Panel
@@ -183,7 +166,7 @@ export default function DocumentOutlineSidebar({
             size="small"
             tone="danger"
             disabled={status !== 'ready' || !selectedBookmark}
-            onClick={() => void deleteSelected()}
+            onClick={deleteSelected}
           >
             <Trash2 aria-hidden="true" />
           </IconButton>
@@ -193,8 +176,8 @@ export default function DocumentOutlineSidebar({
           <form
             className="outline-form"
             onSubmit={(event) => {
-              event.preventDefault()
-              void saveDraft()
+              event.preventDefault();
+              saveDraft();
             }}
           >
             <label>
@@ -209,27 +192,21 @@ export default function DocumentOutlineSidebar({
               <input
                 value={draft.pageDraft}
                 inputMode="numeric"
-                onChange={(event) => setDraft({
-                  ...draft,
-                  pageDraft: event.target.value.replace(/\D/g, ''),
-                  error: '',
-                })}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    pageDraft: event.target.value.replace(/\D/g, ''),
+                    error: '',
+                  })
+                }
               />
             </label>
             {draft.error && <p className="outline-form-error">{draft.error}</p>}
             <div className="outline-form-actions">
-              <Button
-                type="submit"
-                size="small"
-                leadingIcon={<Save aria-hidden="true" />}
-              >
+              <Button type="submit" size="small" leadingIcon={<Save aria-hidden="true" />}>
                 Save
               </Button>
-              <Button
-                variant="ghost"
-                size="small"
-                onClick={() => setDraft(null)}
-              >
+              <Button variant="ghost" size="small" onClick={() => setDraft(null)}>
                 Cancel
               </Button>
             </div>
@@ -271,7 +248,7 @@ export default function DocumentOutlineSidebar({
         Outline edits are included when you download this PDF.
       </PanelFooter>
     </Panel>
-  )
+  );
 }
 
 function OutlineList({
@@ -282,21 +259,21 @@ function OutlineList({
   parentPath = [],
   selectedPath,
 }: {
-  bookmarks: PdfOutlineNode[]
-  level: number
-  onActivate: (target: BookmarkTarget) => void
-  onSelect: (path: number[]) => void
-  parentPath?: number[]
-  selectedPath: number[] | null
+  readonly bookmarks: readonly PdfOutlineNode[];
+  readonly level: number;
+  readonly onActivate: (target: BookmarkTarget) => void;
+  readonly onSelect: (path: number[]) => void;
+  readonly parentPath?: number[];
+  readonly selectedPath: number[] | null;
 }) {
   return (
     <ol className="outline-list">
       {bookmarks.map((bookmark, index) => {
-        const path = [...parentPath, index]
-        const target = getBookmarkTarget(bookmark)
-        const children = bookmark.children ?? []
-        const selected = pathsEqual(path, selectedPath)
-        const key = `${path.join('.')}-${bookmark.title}`
+        const path = [...parentPath, index];
+        const target = getBookmarkTarget(bookmark);
+        const children = bookmark.children ?? [];
+        const selected = pathsEqual(path, selectedPath);
+        const key = `${path.join('.')}-${bookmark.title}`;
 
         return (
           <li key={key} className="outline-item">
@@ -307,8 +284,8 @@ function OutlineList({
               style={{ '--outline-indent': `${level * 14}px` } as CSSProperties}
               title={target ? getTargetTitle(target) : 'This entry has no page target'}
               onClick={() => {
-                onSelect(path)
-                if (target) onActivate(target)
+                onSelect(path);
+                if (target) onActivate(target);
               }}
             >
               <span>{bookmark.title || 'Untitled section'}</span>
@@ -327,170 +304,8 @@ function OutlineList({
               />
             )}
           </li>
-        )
+        );
       })}
     </ol>
-  )
-}
-
-function getBookmarkTarget(bookmark: PdfOutlineNode): BookmarkTarget | null {
-  if (bookmark.pageIndex !== undefined) return normalizePageTarget(bookmark.pageIndex)
-  if (bookmark.uri) return { type: 'uri', uri: bookmark.uri }
-  return null
-}
-
-function createPageBookmark(title: string, pageIndex: number): PdfOutlineNode {
-  return {
-    title,
-    pageIndex,
-    children: [],
-  }
-}
-
-function updateBookmarkTree(
-  bookmarks: PdfOutlineNode[],
-  draft: OutlineDraft,
-  bookmark: PdfOutlineNode,
-): PdfOutlineNode[] | null {
-  if (draft.mode === 'sibling') {
-    if (!draft.targetPath) return [...cloneBookmarks(bookmarks), bookmark]
-    return insertBookmarkSibling(bookmarks, draft.targetPath, bookmark)
-  }
-
-  if (draft.mode === 'child') {
-    if (!draft.targetPath) return null
-    return insertBookmarkChild(bookmarks, draft.targetPath, bookmark)
-  }
-
-  if (!draft.targetPath) return null
-  return replaceBookmarkAtPath(bookmarks, draft.targetPath, (current) => ({
-    ...current,
-    title: bookmark.title,
-    pageIndex: bookmark.pageIndex,
-    uri: undefined,
-  }))
-}
-
-function insertBookmarkSibling(
-  bookmarks: PdfOutlineNode[],
-  path: number[],
-  bookmark: PdfOutlineNode,
-): PdfOutlineNode[] {
-  if (path.length === 1) {
-    const next = cloneBookmarks(bookmarks)
-    next.splice(path[0] + 1, 0, bookmark)
-    return next
-  }
-
-  return replaceBookmarkAtPath(bookmarks, path.slice(0, -1), (parent) => {
-    const childIndex = path[path.length - 1]
-    const children = cloneBookmarks(parent.children ?? [])
-    children.splice(childIndex + 1, 0, bookmark)
-    return { ...parent, children }
-  })
-}
-
-function insertBookmarkChild(
-  bookmarks: PdfOutlineNode[],
-  path: number[],
-  bookmark: PdfOutlineNode,
-): PdfOutlineNode[] {
-  return replaceBookmarkAtPath(bookmarks, path, (parent) => ({
-    ...parent,
-    children: [...cloneBookmarks(parent.children ?? []), bookmark],
-  }))
-}
-
-function replaceBookmarkAtPath(
-  bookmarks: PdfOutlineNode[],
-  path: number[],
-  update: (bookmark: PdfOutlineNode) => PdfOutlineNode,
-): PdfOutlineNode[] {
-  return bookmarks.map((bookmark, index) => {
-    if (index !== path[0]) return cloneBookmark(bookmark)
-    if (path.length === 1) return update(cloneBookmark(bookmark))
-
-    return {
-      ...cloneBookmark(bookmark),
-      children: replaceBookmarkAtPath(bookmark.children ?? [], path.slice(1), update),
-    }
-  })
-}
-
-function removeBookmarkAtPath(
-  bookmarks: PdfOutlineNode[],
-  path: number[],
-): PdfOutlineNode[] {
-  if (path.length === 1) {
-    return cloneBookmarks(bookmarks).filter((_, index) => index !== path[0])
-  }
-
-  return replaceBookmarkAtPath(bookmarks, path.slice(0, -1), (parent) => ({
-    ...parent,
-    children: removeBookmarkAtPath(parent.children ?? [], [path[path.length - 1]]),
-  }))
-}
-
-function getBookmarkAtPath(
-  bookmarks: PdfOutlineNode[],
-  path: number[],
-): PdfOutlineNode | null {
-  let currentList = bookmarks
-  let current: PdfOutlineNode | undefined
-
-  for (const index of path) {
-    current = currentList[index]
-    if (!current) return null
-    currentList = current.children ?? []
-  }
-
-  return current ?? null
-}
-
-function resolveNextSelectedPath(
-  draft: OutlineDraft,
-  previousBookmarks: PdfOutlineNode[],
-): number[] | null {
-  if (draft.mode === 'edit') return draft.targetPath ? [...draft.targetPath] : null
-  if (!draft.targetPath) return [previousBookmarks.length]
-  if (draft.mode === 'child') {
-    const target = getBookmarkAtPath(previousBookmarks, draft.targetPath)
-    return [...draft.targetPath, target?.children?.length ?? 0]
-  }
-
-  return [
-    ...draft.targetPath.slice(0, -1),
-    draft.targetPath[draft.targetPath.length - 1] + 1,
-  ]
-}
-
-function cloneBookmarks(bookmarks: PdfOutlineNode[]): PdfOutlineNode[] {
-  return bookmarks.map(cloneBookmark)
-}
-
-function cloneBookmark(bookmark: PdfOutlineNode): PdfOutlineNode {
-  return {
-    ...bookmark,
-    children: cloneBookmarks(bookmark.children),
-  }
-}
-
-function normalizePageTarget(pageIndex: number): BookmarkTarget | null {
-  if (!Number.isInteger(pageIndex) || pageIndex < 0) return null
-  return { type: 'page', pageIndex }
-}
-
-function getTargetTitle(target: BookmarkTarget): string {
-  if (target.type === 'uri') return target.uri
-  return `Go to page ${target.pageIndex + 1}`
-}
-
-function pathsEqual(left: number[], right: number[] | null): boolean {
-  return !!right && left.length === right.length && left.every((value, index) => value === right[index])
-}
-
-function countBookmarks(bookmarks: PdfOutlineNode[]): number {
-  return bookmarks.reduce((count, bookmark) => {
-    return count + 1 + countBookmarks(bookmark.children ?? [])
-  }, 0)
+  );
 }

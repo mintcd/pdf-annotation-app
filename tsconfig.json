@@ -3,11 +3,12 @@
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
     "jsx": "react-jsx",
     "allowJs": true,
-    "strict": false,
+    "strict": true,
     "noEmit": true,
     "isolatedModules": true,
     "paths": {
@@ -35,5 +36,4 @@
     "**/*.tsx"
   ],
   "exclude": ["node_modules", "dist", ".wrangler", ".codex-patches"]
-  // "typeRoots": ["./node_modules/@types", "@types"]
 }

@@ -1,27 +1,26 @@
-import { Highlighter } from 'lucide-react'
-import { type CSSProperties, useState } from 'react'
-import type { PdfSelectionGeometry } from '../lib/pdfGeometry'
-import { Button } from './design-system/button'
-import { Toolbar, ToolbarGroup, ToolbarSeparator } from './design-system/toolbar'
+import { Highlighter } from 'lucide-react';
+import { type CSSProperties, useState } from 'react';
+import type { PdfSelectionGeometry } from '../core/pdf/geometry.ts';
 import {
   INITIAL_HIGHLIGHT_COLORS,
   highlightColorSemantics,
   type HighlightColor,
-} from '../utils/highlightColors'
-
+} from '../core/domain/highlightColors.ts';
+import { Button } from './design-system/button.ts';
+import { Toolbar, ToolbarGroup, ToolbarSeparator } from './design-system/toolbar.ts';
 
 type SelectionPanelProps = {
-  color: string;
-  selection: { text: string; geometry: PdfSelectionGeometry[] } | null;
-  highlightColors: readonly HighlightColor[];
-  onCreateHighlight: (payload: {
+  readonly color: string;
+  readonly selection: { text: string; geometry: PdfSelectionGeometry[] } | null;
+  readonly highlightColors: readonly HighlightColor[];
+  readonly onCreateHighlight: (payload: {
     color: string;
     geometry: PdfSelectionGeometry[];
     text: string;
   }) => Promise<void>;
-  onColorChange: (color: string) => void;
-  onSelectionClear?: () => void;
-}
+  readonly onColorChange: (color: string) => void;
+  readonly onSelectionClear?: () => void;
+};
 
 export default function SelectionPanel({
   color,
@@ -31,26 +30,27 @@ export default function SelectionPanel({
   onColorChange,
   onSelectionClear,
 }: SelectionPanelProps) {
-  const [isCreating, setIsCreating] = useState(false)
-  const [error, setError] = useState('')
-  const colorOptions = highlightColors.length > 0 ? highlightColors : INITIAL_HIGHLIGHT_COLORS
-  const selectedSemantics = highlightColorSemantics(colorOptions, color)
+  const [isCreating, setIsCreating] = useState(false);
+  const [error, setError] = useState('');
+  const colorOptions = highlightColors.length > 0 ? highlightColors : INITIAL_HIGHLIGHT_COLORS;
+  const selectedSemantics = highlightColorSemantics(colorOptions, color);
+
   const createHighlight = async () => {
-    if (!selection || selection.geometry.length === 0 || isCreating) return
+    if (!selection || selection.geometry.length === 0 || isCreating) return;
 
-    setIsCreating(true)
-    setError('')
+    setIsCreating(true);
+    setError('');
     try {
-      await onCreateHighlight({ color, geometry: selection.geometry, text: selection.text.trim() })
-      onSelectionClear?.()
+      await onCreateHighlight({ color, geometry: selection.geometry, text: selection.text.trim() });
+      onSelectionClear?.();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not create the highlight.')
+      setError(reason instanceof Error ? reason.message : 'Could not create the highlight.');
     } finally {
-      setIsCreating(false)
+      setIsCreating(false);
     }
-  }
+  };
 
-  if (!selection) return null
+  if (!selection) return null;
 
   return (
     <Toolbar
@@ -62,7 +62,7 @@ export default function SelectionPanel({
     >
       <ToolbarGroup className="color-swatches" role="radiogroup" aria-label="Highlight color">
         {colorOptions.map((option) => {
-          const semantics = option.semantics.trim() || option.color
+          const semantics = option.semantics.trim() || option.color;
           return (
             <button
               key={option.color}
@@ -74,9 +74,9 @@ export default function SelectionPanel({
               title={`${semantics} (${option.color})`}
               style={{ '--swatch-color': option.color } as CSSProperties}
               onPointerDown={(event) => event.preventDefault()}
-              onClick={() => { onColorChange(option.color) }}
+              onClick={() => { onColorChange(option.color); }}
             />
-          )
+          );
         })}
       </ToolbarGroup>
       <ToolbarSeparator />
@@ -93,5 +93,5 @@ export default function SelectionPanel({
       </Button>
       {error && <span className="selection-error" role="alert">{error}</span>}
     </Toolbar>
-  )
+  );
 }

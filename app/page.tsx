@@ -1,39 +1,37 @@
-import Dashboard from '../components/Dashboard'
-import PdfDocumentPage from '../components/PdfDocumentPage'
-import SyncEngineProvider from '../components/SyncEngineProvider'
+import Dashboard from '../components/Dashboard.tsx';
+import PdfDocumentPage from '../components/PdfDocumentPage.tsx';
+import SyncRecoveryDialog from '../components/SyncRecoveryDialog.tsx';
+import { AuthSyncProvider } from '../shell/sync/AuthSyncProvider.tsx';
 
-type SearchParams = Record<string, string | string[] | undefined>
+type SearchParams = Record<string, string | string[] | undefined>;
 
 function first(value: string | string[] | undefined): string {
-  return Array.isArray(value) ? value[0] ?? '' : value ?? ''
+  return Array.isArray(value) ? value[0] ?? '' : value ?? '';
 }
 
 export const metadata = {
   title: 'PDF Annotation Studio',
-}
+};
 
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<SearchParams>
+  searchParams: Promise<SearchParams>;
 }) {
-  const resolved = { ...(await searchParams) }
-  const url = first(resolved.url).trim()
-
-  if (!url) {
-    return (
-      <SyncEngineProvider>
-        <Dashboard />
-      </SyncEngineProvider>
-    )
-  }
+  const resolved = { ...(await searchParams) };
+  const url = first(resolved.url).trim();
 
   return (
-    <SyncEngineProvider>
-      <PdfDocumentPage
-        url={url}
-        initialAnnotationId={first(resolved.annotation).trim() || undefined}
-      />
-    </SyncEngineProvider>
-  )
+    <AuthSyncProvider>
+      <SyncRecoveryDialog />
+      {url ? (
+        <PdfDocumentPage
+          url={url}
+          initialAnnotationId={first(resolved.annotation).trim() || undefined}
+        />
+      ) : (
+        <Dashboard />
+      )}
+    </AuthSyncProvider>
+  );
 }
